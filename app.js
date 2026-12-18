@@ -2558,7 +2558,10 @@ function setupEditCardFeature() {
   on('btnConfirmEditCard', confirmEditCardModal);
   on('btnModalEdit', () => {
     const target = state.modalItem || state.activeModel;
-    if (target) openEditCardModal(target);
+    if (!target) return;
+    // Evita a tela de edição abrir por trás do modal de detalhamento
+    if (typeof closeViewerModal === 'function') closeViewerModal();
+    openEditCardModal(target);
   });
 
   const btnUpload = document.getElementById('btnEditUploadCover');
