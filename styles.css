@@ -1141,52 +1141,81 @@ body.dashboard-body {
 }
 
 /* Botão de Favorito no Card */
-.btn-favorite {
+/* Ações do card no topo (favoritar, editar, lixeira) */
+.card-top-actions {
   position: absolute;
   top: 8px;
   right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 3;
+}
+
+.card-top-actions .btn-favorite,
+.card-top-actions .btn-card-rename,
+.card-top-actions .btn-card-trash {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: rgba(15, 23, 42, 0.7);
+  background: rgba(15, 23, 42, 0.72);
   backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #94a3b8;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 3;
-  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s;
-  opacity: 0.5;
+  padding: 0;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s, color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+  opacity: 0.55;
+  flex-shrink: 0;
 }
 
-.model-card:hover .btn-favorite {
+.model-card:hover .card-top-actions .btn-favorite,
+.model-card:hover .card-top-actions .btn-card-rename,
+.model-card:hover .card-top-actions .btn-card-trash,
+.card-top-actions .btn-favorite.active {
   opacity: 1;
 }
 
-.btn-favorite:hover {
-  transform: scale(1.15);
+.card-top-actions .btn-favorite:hover {
+  transform: scale(1.12);
   background: rgba(15, 23, 42, 0.95);
   color: #fbbf24;
   border-color: rgba(251, 191, 36, 0.4);
 }
 
-.btn-favorite.active {
-  opacity: 1;
+.card-top-actions .btn-favorite.active {
   color: #fbbf24;
   background: rgba(15, 23, 42, 0.85);
   border-color: rgba(251, 191, 36, 0.5);
   box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
 }
 
-.btn-favorite.active svg {
+.card-top-actions .btn-favorite.active svg {
   fill: #fbbf24;
   stroke: #fbbf24;
 }
 
-.btn-favorite:active {
-  transform: scale(0.9);
+.card-top-actions .btn-card-rename:hover {
+  transform: scale(1.12);
+  background: rgba(15, 23, 42, 0.95);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.card-top-actions .btn-card-trash:hover {
+  transform: scale(1.12);
+  background: rgba(15, 23, 42, 0.95);
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.card-top-actions .btn-favorite:active,
+.card-top-actions .btn-card-rename:active,
+.card-top-actions .btn-card-trash:active {
+  transform: scale(0.92);
 }
 
 .badge-format.stl,
@@ -1251,30 +1280,7 @@ body.dashboard-body {
   flex-shrink: 0;
 }
 
-.btn-card-rename {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.35;
-  transition: opacity 0.2s, color 0.2s, background-color 0.2s;
-  flex-shrink: 0;
-}
-
-.model-card:hover .btn-card-rename {
-  opacity: 0.85;
-}
-
-.btn-card-rename:hover {
-  opacity: 1 !important;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
-}
+/* .btn-card-rename do card: estilos em .card-top-actions */
 
 /* Modo de edição de nome no Card */
 .card-rename-box {
