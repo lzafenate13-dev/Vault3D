@@ -90,6 +90,7 @@ const navAllModels = document.getElementById('navAllModels');
 const navFavorites = document.getElementById('navFavorites');
 const navTrending = document.getElementById('navTrending');
 const navDuplicates = document.getElementById('navDuplicates');
+const navBackups = document.getElementById('navBackups');
 const navSettings = document.getElementById('navSettings');
 const settingsContainer = document.getElementById('settingsContainer');
 const navFilaments = document.getElementById('navFilaments');
@@ -99,6 +100,7 @@ const calculatorContainer = document.getElementById('calculatorContainer');
 const sidebarAllCountBadge = document.getElementById('sidebarAllCountBadge');
 const sidebarFavoritesCountBadge = document.getElementById('sidebarFavoritesCountBadge');
 const sidebarDuplicatesCountBadge = document.getElementById('sidebarDuplicatesCountBadge');
+const sidebarBackupsCountBadge = document.getElementById('sidebarBackupsCountBadge');
 const sidebarFoldersList = document.getElementById('sidebarFoldersList');
 const sidebarFoldersCountBadge = document.getElementById('sidebarFoldersCountBadge');
 const sidebarFoldersEmpty = document.getElementById('sidebarFoldersEmpty');
@@ -204,6 +206,41 @@ const trashConfirmDesc = document.getElementById('trashConfirmDesc');
 const trashConfirmList = document.getElementById('trashConfirmList');
 const btnConfirmTrash = document.getElementById('btnConfirmTrash');
 const btnCancelTrash = document.getElementById('btnCancelTrash');
+
+  const backupActionModal = document.getElementById('backupActionModal');
+  const btnCancelBackupAction = document.getElementById('btnCancelBackupAction');
+  const btnUpdateBackupAction = document.getElementById('btnUpdateBackupAction');
+  const btnRestoreBackupAction = document.getElementById('btnRestoreBackupAction');
+  if (btnCancelBackupAction) btnCancelBackupAction.addEventListener('click', closeBackupActionModal);
+  if (backupActionModal) backupActionModal.addEventListener('click', (e) => { if (e.target === backupActionModal) closeBackupActionModal(); });
+  if (btnUpdateBackupAction) btnUpdateBackupAction.addEventListener('click', async () => {
+    const model = window.__backupActionModel;
+    if (!model) return closeBackupActionModal();
+    btnUpdateBackupAction.disabled = true;
+    try {
+      await createBackupForModel(model, { overwrite: !!model.hasBackup });
+      closeBackupActionModal();
+    } catch (err) {
+      console.warn(err);
+    } finally {
+      btnUpdateBackupAction.disabled = false;
+    }
+  });
+  if (btnRestoreBackupAction) btnRestoreBackupAction.addEventListener('click', async () => {
+    const model = window.__backupActionModel;
+    if (!model) return closeBackupActionModal();
+    const ok = window.confirm('Restaurar o backup vai substituir o arquivo atual. Continuar?');
+    if (!ok) return;
+    btnRestoreBackupAction.disabled = true;
+    try {
+      const restored = await restoreBackupForModel(model);
+      if (restored) closeBackupActionModal();
+    } catch (err) {
+      console.warn(err);
+    } finally {
+      btnRestoreBackupAction.disabled = false;
+    }
+  });
 const trashConfirmBackdrop = document.getElementById('trashConfirmBackdrop');
 const btnModalMove = document.getElementById('btnModalMove');
 const btnMoveSelection = document.getElementById('btnMoveSelection');
@@ -670,7 +707,7 @@ function setNavSection(section) {
   state.activeSection = section;
   state.currentPage = 1;
 
-  [navAllModels, navFavorites, navTrending, navDuplicates, navFilaments, navCalculator, navSettings].forEach(btn => {
+  [navAllModels, navFavorites, navTrending, navDuplicates, navBackups, navFilaments, navCalculator, navSettings].forEach(btn => {
     if (btn) btn.classList.toggle('active', btn.dataset.section === section);
   });
 
@@ -678,6 +715,7 @@ function setNavSection(section) {
   const isSettings = section === 'settings';
   const isFilaments = section === 'filaments';
   const isCalculator = section === 'calculator';
+  const isBackups = section === 'backups';
   if (settingsContainer) settingsContainer.style.display = isSettings ? 'flex' : 'none';
   if (filamentsContainer) filamentsContainer.style.display = isFilaments ? 'flex' : 'none';
   if (calculatorContainer) calculatorContainer.style.display = isCalculator ? 'flex' : 'none';
@@ -760,6 +798,10 @@ function setNavSection(section) {
     } else if (section === 'duplicates') {
       currentViewTitle.textContent = 'Arquivos Duplicados';
       if (currentViewSub) currentViewSub.textContent = 'Modelos com conteúdo idêntico na biblioteca';
+    } else if (section === 'backups') {
+      currentViewTitle.textContent = 'Backups';
+      if (currentViewSub) currentViewSub.textContent = 'Modelos com cópia de segurança local (.vault3d-backups)';
+      if (shellSubtitle) shellSubtitle.textContent = 'Modelos com cópia de segurança local na pasta .vault3d-backups (mesmo diretório do arquivo).';
     } else {
       currentViewTitle.textContent = 'Todos os Modelos';
       if (currentViewSub) currentViewSub.textContent = 'Visualização de galeria';
@@ -1110,6 +1152,216 @@ async function updateDuplicatesState() {
 /**
  * Atualiza a visibilidade e o contador de duplicados na navegação da sidebar
  */
+function updateBackupsNavUI() {
+  const backupCount = state.models.filter(m => !!m.hasBackup).length;
+  if (sidebarBackupsCountBadge) sidebarBackupsCountBadge.textContent = backupCount;
+  if (navBackups) {
+    navBackups.style.display = 'flex';
+  }
+}
+
+function normalizeDiskPathKey(p) {
+  return String(p || '').trim().replace(/\\/g, '/').toLowerCase();
+}
+
+async function refreshBackupStatusesForModels(models) {
+  const api = window.electronAPI;
+  const list = (models || []).filter(m => m && getModelDiskPath(m));
+  if (!api || typeof api.getModelBackupStatuses !== 'function' || list.length === 0) {
+    if (!api || typeof api.getModelBackupStatuses !== 'function') {
+      list.forEach(m => { m.hasBackup = false; m.backupInfo = null; });
+    }
+    updateBackupsNavUI();
+    if (sidebarBackupsCountBadge) sidebarBackupsCountBadge.textContent = state.models.filter(m => !!m.hasBackup).length;
+    return;
+  }
+  const paths = [...new Set(list.map(m => getModelDiskPath(m)))];
+  let statusMap = {};
+  try {
+    statusMap = await api.getModelBackupStatuses(paths);
+  } catch (err) {
+    console.warn('Falha ao consultar status de backups:', err);
+    return;
+  }
+  const byKey = new Map();
+  Object.keys(statusMap || {}).forEach(k => byKey.set(normalizeDiskPathKey(k), statusMap[k]));
+  list.forEach(model => {
+    const info = byKey.get(normalizeDiskPathKey(getModelDiskPath(model)));
+    model.hasBackup = !!(info && info.hasBackup);
+    model.backupInfo = info || null;
+  });
+  updateBackupsNavUI();
+  if (sidebarBackupsCountBadge) sidebarBackupsCountBadge.textContent = state.models.filter(m => !!m.hasBackup).length;
+  if (state.activeModel) {
+    const active = state.models.find(m => m.id === state.activeModel.id);
+    if (active) { state.activeModel.hasBackup = !!active.hasBackup; state.activeModel.backupInfo = active.backupInfo || null; updateModalBackupButton(active); }
+  }
+  renderGallery();
+}
+
+function formatBackupMeta(info) {
+  if (!info || !info.hasBackup) return 'Sem backup local.';
+  const when = info.backupLastModified ? new Date(info.backupLastModified).toLocaleString('pt-BR') : 'data desconhecida';
+  const size = typeof info.backupSize === 'number' ? formatBytes(info.backupSize) : '';
+  return 'Backup salvo em ' + when + (size ? ' · ' + size : '');
+}
+
+function updateModalBackupButton(model) {
+  const btn = document.getElementById('btnModalBackup');
+  if (!btn) return;
+  const has = !!(model && model.hasBackup);
+  btn.classList.toggle('has-backup', has);
+  btn.setAttribute('aria-pressed', has ? 'true' : 'false');
+  btn.title = has ? 'Backup disponível (clique para restaurar/atualizar)' : 'Criar backup local';
+}
+
+function closeBackupActionModal() {
+  const modal = document.getElementById('backupActionModal');
+  if (modal) modal.style.display = 'none';
+  window.__backupActionModel = null;
+}
+
+function openBackupActionModal(model) {
+  if (!model) return;
+  const modal = document.getElementById('backupActionModal');
+  if (!modal) return;
+  window.__backupActionModel = model;
+  const title = document.getElementById('backupActionTitle');
+  const desc = document.getElementById('backupActionDesc');
+  const meta = document.getElementById('backupActionMeta');
+  if (title) title.textContent = model.hasBackup ? 'Backup do modelo' : 'Criar backup';
+  if (desc) desc.textContent = model.hasBackup
+    ? '"' + model.name + '" já possui um backup local. Você pode restaurar o backup (substitui o arquivo atual) ou atualizar o backup com a versão atual.'
+    : 'Criar uma cópia de segurança de "' + model.name + '" na pasta .vault3d-backups (mesmo diretório do arquivo)?';
+  if (meta) meta.textContent = formatBackupMeta(model.backupInfo);
+  const btnRestore = document.getElementById('btnRestoreBackupAction');
+  const btnUpdate = document.getElementById('btnUpdateBackupAction');
+  if (btnRestore) {
+    btnRestore.textContent = 'Restaurar backup';
+    btnRestore.style.display = model.hasBackup ? '' : 'none';
+  }
+  if (btnUpdate) {
+    btnUpdate.textContent = model.hasBackup ? 'Atualizar backup' : 'Criar backup';
+  }
+  modal.style.display = 'flex';
+}
+
+async function createBackupForModel(model, { overwrite = false, silent = false } = {}) {
+  if (!model) return false;
+  const api = window.electronAPI;
+  const fullPath = getModelDiskPath(model);
+  if (!api || typeof api.createModelBackup !== 'function' || !fullPath) {
+    showToast('Backup disponível apenas no app desktop.', 'warning');
+    return false;
+  }
+  try {
+    const res = await api.createModelBackup(fullPath, { overwrite });
+    if (res && res.success) {
+      model.hasBackup = true;
+      model.backupInfo = res;
+      updateBackupsNavUI();
+      updateStatsBadge();
+      refreshCardBackupUI(model);
+      if (state.activeModel && state.activeModel.id === model.id) updateModalBackupButton(model);
+      if (!silent) showToast(overwrite ? 'Backup atualizado.' : 'Backup criado com sucesso.', 'success');
+      return true;
+    }
+    if (res && res.alreadyExists) {
+      model.hasBackup = true;
+      model.backupInfo = res;
+      refreshCardBackupUI(model);
+      openBackupActionModal(model);
+      return false;
+    }
+    showToast((res && res.message) || 'Não foi possível criar o backup.', 'error');
+    return false;
+  } catch (err) {
+    showToast('Erro ao criar backup: ' + err.message, 'error');
+    return false;
+  }
+}
+
+async function restoreBackupForModel(model) {
+  if (!model) return false;
+  const api = window.electronAPI;
+  const fullPath = getModelDiskPath(model);
+  if (!api || typeof api.restoreModelBackup !== 'function' || !fullPath) {
+    showToast('Restauração disponível apenas no app desktop.', 'warning');
+    return false;
+  }
+  try {
+    const res = await api.restoreModelBackup(fullPath);
+    if (!res || !res.success) {
+      showToast((res && res.message) || 'Não foi possível restaurar o backup.', 'error');
+      return false;
+    }
+    model.size = typeof res.size === 'number' ? res.size : model.size;
+    model.lastModified = typeof res.lastModified === 'number' ? res.lastModified : Date.now();
+    model.fullDiskPath = res.restoredPath || fullPath;
+    model.file = createDesktopFileProxy(model.fullDiskPath, model.name, model.size, model.lastModified);
+    model.thumbnailUrl = null;
+    model.defaultThumbnailUrl = null;
+    model.metadata = null;
+    model.slicerData = null;
+    model.plates = [];
+    model.extras = undefined;
+    model.fingerprint = null;
+    model.isDuplicate = false;
+    model.duplicatesCount = 0;
+    model.duplicateOrigins = '';
+    model.hasBackup = true;
+    model.backupInfo = { hasBackup: true, backupPath: res.backupPath, backupSize: res.backupSize, backupLastModified: res.backupLastModified };
+
+    refreshCardBackupUI(model);
+    updateCardThumbnail(model);
+    if (state.activeModel && state.activeModel.id === model.id) {
+      fillModalDetails(model);
+      updateModalFilePath(model);
+      updateModalBackupButton(model);
+      const img = document.getElementById('modalPlateImg');
+      if (img) img.removeAttribute('src');
+    }
+    updateBackupsNavUI();
+    updateStatsBadge();
+    renderGallery();
+    await updateDuplicatesState();
+    await refreshBackupStatusesForModels([model]);
+    showToast('Backup restaurado. O arquivo atual foi substituído pela cópia de segurança.', 'success');
+    return true;
+  } catch (err) {
+    showToast('Erro ao restaurar backup: ' + err.message, 'error');
+    return false;
+  }
+}
+
+function refreshCardBackupUI(model) {
+  const card = document.querySelector('.model-card[data-id="' + CSS.escape(String(model.id)) + '"]');
+  if (!card) {
+    // fallback: rerender
+    renderGallery();
+    return;
+  }
+  card.classList.toggle('has-backup', !!model.hasBackup);
+  const btn = card.querySelector('.btn-card-backup');
+  if (btn) {
+    btn.classList.toggle('has-backup', !!model.hasBackup);
+    btn.title = model.hasBackup ? 'Backup disponível (clique para restaurar/atualizar)' : 'Criar backup local';
+    btn.setAttribute('aria-label', btn.title);
+  }
+  let badge = card.querySelector('.badge-backup-card');
+  const thumb = card.querySelector('.card-thumbnail-wrapper');
+  if (model.hasBackup) {
+    if (!badge && thumb) {
+      badge = document.createElement('span');
+      badge.className = 'badge-backup-card';
+      badge.textContent = 'Backup';
+      thumb.appendChild(badge);
+    }
+  } else if (badge) {
+    badge.remove();
+  }
+}
+
 function updateDuplicatesFilterButton(duplicatesCount) {
   if (sidebarDuplicatesCountBadge) sidebarDuplicatesCountBadge.textContent = duplicatesCount;
   if (navDuplicates) {
@@ -1118,6 +1370,7 @@ function updateDuplicatesFilterButton(duplicatesCount) {
   if (duplicatesCount === 0 && state.activeSection === 'duplicates') {
     setNavSection('all');
   }
+  updateBackupsNavUI();
   // Mantém o bloco de duplicados da faixa de resumo em dia após a varredura
   updateStatsBadge();
 }
@@ -1203,6 +1456,7 @@ async function restoreSavedFolders() {
         'warning'
       );
     }
+    if (state.models.length > 0) refreshBackupStatusesForModels(state.models).catch(console.warn);
   } finally {
     isRestoringSavedFolders = false;
   }
@@ -1353,6 +1607,7 @@ async function addFilesToLibrary(files, folderName, { persist = true, folderId: 
 
   // Calcular impressões digitais e detectar duplicatas em background
   updateDuplicatesState();
+  refreshBackupStatusesForModels(newModels).catch(console.warn);
 }
 
 let isRefreshingFolders = false;
@@ -1512,6 +1767,7 @@ async function refreshConnectedFolders() {
       updateStatsBadge();
       renderGallery();
       updateDuplicatesState();
+      refreshBackupStatusesForModels(state.models).catch(console.warn);
 
       if (totalAdded > 0 && totalRemoved === 0) {
         showToast(
@@ -1535,6 +1791,7 @@ async function refreshConnectedFolders() {
     } else {
       renderFolderChips();
       updateStatsBadge();
+      refreshBackupStatusesForModels(state.models).catch(console.warn);
       showToast('Tudo em dia! Nenhum arquivo novo encontrado nas pastas.', 'info');
     }
     scheduleThumbnailCachePrune();
@@ -1939,11 +2196,13 @@ function updateStatsBadge() {
   const totalItems = state.models.length;
   const favCount = state.models.filter(m => m.isFavorite).length;
   const dupCount = state.models.filter(m => m.isDuplicate).length;
+  const backupCount = state.models.filter(m => !!m.hasBackup).length;
   const foldersCount = state.folders.length;
 
   if (sidebarAllCountBadge) sidebarAllCountBadge.textContent = totalItems;
   if (sidebarFavoritesCountBadge) sidebarFavoritesCountBadge.textContent = favCount;
   if (sidebarDuplicatesCountBadge) sidebarDuplicatesCountBadge.textContent = dupCount;
+  if (sidebarBackupsCountBadge) sidebarBackupsCountBadge.textContent = backupCount;
 
   if (navDuplicates) {
     navDuplicates.style.display = dupCount > 0 ? 'flex' : 'none';
@@ -2154,10 +2413,12 @@ async function renameModelFile(model, newBaseName) {
     if (modalFileName && model.fullDiskPath) {
       modalFileName.title = `${model.fullDiskPath}`;
     }
+    updateModalBackupButton(model);
   }
 
   // Reordenar a lista global após renomear
   state.models.sort((a, b) => compareModelNames(a.name, b.name));
+  refreshBackupStatusesForModels([model]).catch(console.warn);
 
   return true;
 }
@@ -2562,6 +2823,12 @@ function setupEditCardFeature() {
     // Evita a tela de edição abrir por trás do modal de detalhamento
     if (typeof closeViewerModal === 'function') closeViewerModal();
     openEditCardModal(target);
+  });
+  on('btnModalBackup', async () => {
+    const model = state.activeModel || state.modalItem;
+    if (!model) return;
+    if (model.hasBackup) openBackupActionModal(model);
+    else await createBackupForModel(model);
   });
 
   const btnUpload = document.getElementById('btnEditUploadCover');
@@ -3029,8 +3296,10 @@ async function refreshAfterMove(movedModels) {
   const movedIds = new Set(movedModels.map(m => m.id));
   if (state.activeModel && movedIds.has(state.activeModel.id)) {
     updateModalFilePath(state.activeModel);
+    updateModalBackupButton(state.activeModel);
   }
   await updateDuplicatesState();
+  await refreshBackupStatusesForModels(movedModels);
 }
 
 function reportMoveFailures(skipped, failed) {
@@ -4028,6 +4297,7 @@ function createModelCard(model) {
       </div>
       <span class="badge-format ${badgeClass}">.${model.type.toUpperCase()}</span>
       ${isSliced ? `<span class="badge-sliced-card">Fatiado</span>` : ''}
+      ${model.hasBackup ? `<span class="badge-backup-card" title="Backup local disponível">Backup</span>` : ''}
       ${model.isDuplicate ? `
         <span class="badge-duplicate" title="Arquivo idêntico encontrado em: ${escapeHtml(model.duplicateOrigins)}">
           ⚠️ Duplicado
@@ -4042,6 +4312,12 @@ function createModelCard(model) {
         <button class="btn-card-rename" title="Editar nome e foto de capa" aria-label="Editar nome e foto de capa" type="button">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+          </svg>
+        </button>
+        <button class="btn-card-backup ${model.hasBackup ? 'has-backup' : ''}" title="${model.hasBackup ? 'Backup disponível (clique para restaurar/atualizar)' : 'Criar backup local'}" aria-label="${model.hasBackup ? 'Backup disponível' : 'Criar backup local'}" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V7l-8-4-8 4v5c0 6 8 10 8 10z"></path>
+            <path d="${model.hasBackup ? 'm9 12 2 2 4-4' : 'M12 8v8M8 12h8'}"></path>
           </svg>
         </button>
         <button class="btn-card-trash trash-only" title="Mover para a Lixeira" aria-label="Mover para a Lixeira" type="button">
@@ -4129,6 +4405,7 @@ function createModelCard(model) {
   // Eventos de Editar Card (Nome + Foto de Capa) e Lixeira
   const titleRow = card.querySelector('.card-title-row');
   const btnRename = card.querySelector('.btn-card-rename');
+  const btnBackup = card.querySelector('.btn-card-backup');
   const btnTrash = card.querySelector('.btn-card-trash');
   const titleEl = titleRow ? titleRow.querySelector('.card-title') : null;
 
@@ -4139,6 +4416,13 @@ function createModelCard(model) {
     });
   }
 
+  if (btnBackup) {
+    btnBackup.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (model.hasBackup) openBackupActionModal(model);
+      else await createBackupForModel(model);
+    });
+  }
   if (btnTrash) {
     btnTrash.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4154,7 +4438,7 @@ function createModelCard(model) {
   }
 
   card.addEventListener('click', (e) => {
-    if (e.target.closest('.card-rename-box') || e.target.closest('.btn-card-rename') || e.target.closest('.btn-favorite') || e.target.closest('.btn-open-slicer') || e.target.closest('.btn-keep-only') || e.target.closest('.btn-card-trash')) {
+    if (e.target.closest('.card-rename-box') || e.target.closest('.btn-card-rename') || e.target.closest('.btn-card-backup') || e.target.closest('.btn-favorite') || e.target.closest('.btn-open-slicer') || e.target.closest('.btn-keep-only') || e.target.closest('.btn-card-trash')) {
       return;
     }
     if (e.target.closest('.card-select-checkbox') || state.isSelectionMode) {
@@ -4325,6 +4609,9 @@ function renderGallery() {
       if (state.activeSection === 'duplicates' && !item.isDuplicate) {
         return false;
       }
+      if (state.activeSection === 'backups' && !item.hasBackup) {
+        return false;
+      }
 
       // 1.5 Filtro de Pasta Conectada / Subpasta
       if (state.activeFolderId && !isModelInFolderFilter(item, state.activeFolderId, state.activeSubfolderPath)) {
@@ -4374,6 +4661,9 @@ function renderGallery() {
     if (paginationBar) paginationBar.style.display = 'none';
 
     let emptyMessage = 'Nenhum arquivo corresponde aos filtros aplicados.';
+    if (state.activeSection === 'backups' && !state.searchQuery && state.activeFilter === 'all' && !state.activeFolderId) {
+      emptyMessage = 'Nenhum backup encontrado ainda. Crie um backup no card de um modelo.';
+    }
     if (state.activeFolderId) {
       const activeFolder = state.folders.find(f => f.id === state.activeFolderId);
       const folderDisplayName = state.activeSubfolderPath
@@ -5495,6 +5785,7 @@ async function openViewerModal(model) {
   if (platesHeading) platesHeading.textContent = 'Mesas de impressão';
   fillModalDetails(model);
   updateModalHeaderExtras();
+  updateModalBackupButton(model);
 
   // 3. Exibição imediata: se já possui mesas ou se é modelo convencional
   const hasPlates = model.plates && model.plates.length > 0;

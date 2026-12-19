@@ -270,6 +270,47 @@ function findFolderByName(folderName) {
 }
 
 // Varredura recursiva nativa ultrarrápida com Node.js fs
+const MODEL_BACKUP_DIR = '.vault3d-backups';
+
+function getModelBackupDir(modelPath) {
+  return path.join(path.dirname(modelPath), MODEL_BACKUP_DIR);
+}
+
+function getModelBackupPath(modelPath) {
+  return path.join(getModelBackupDir(modelPath), path.basename(modelPath));
+}
+
+async function statIfExists(filePath) {
+  try { return await fs.promises.stat(filePath); } catch (_) { return null; }
+}
+
+async function getModelBackupInfo(modelPath) {
+  if (!guards.isModelFilePath(modelPath)) return null;
+  const backupPath = getModelBackupPath(modelPath);
+  const st = await statIfExists(backupPath);
+  if (!st || !st.isFile()) return { hasBackup: false, backupPath, backupSize: 0, backupLastModified: 0 };
+  return { hasBackup: true, backupPath, backupSize: st.size, backupLastModified: Math.round(st.mtimeMs) };
+}
+
+async function moveBackupWithModel(oldModelPath, newModelPath) {
+  if (!guards.isModelFilePath(oldModelPath) || !guards.isModelFilePath(newModelPath)) return { moved: false, reason: 'invalid-path' };
+  const oldBackup = getModelBackupPath(oldModelPath);
+  const oldStat = await statIfExists(oldBackup);
+  if (!oldStat || !oldStat.isFile()) return { moved: false, reason: 'no-backup' };
+  const newBackupDir = getModelBackupDir(newModelPath);
+  const newBackup = getModelBackupPath(newModelPath);
+  await fs.promises.mkdir(newBackupDir, { recursive: true });
+  if (oldBackup.toLowerCase() === newBackup.toLowerCase()) return { moved: false, reason: 'same-path', backupPath: newBackup };
+  if (fs.existsSync(newBackup)) return { moved: false, reason: 'dest-exists', backupPath: newBackup };
+  try {
+    await fs.promises.rename(oldBackup, newBackup);
+  } catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+    await moveFileAcrossDrives(oldBackup, newBackup);
+  }
+  return { moved: true, backupPath: newBackup };
+}
+
 async function scanDirectoryDiskRecursive(dirPath, rootPath = dirPath) {
   let results = [];
   try {
@@ -277,6 +318,8 @@ async function scanDirectoryDiskRecursive(dirPath, rootPath = dirPath) {
     for (const entry of entries) {
       const fullPath = path.join(dirPath, entry.name);
       if (entry.isDirectory()) {
+        // Pasta interna de backups do Vault3D: nunca listar como modelo
+        if (entry.name.toLowerCase() === MODEL_BACKUP_DIR.toLowerCase()) continue;
         const sub = await scanDirectoryDiskRecursive(fullPath, rootPath);
         results = results.concat(sub);
       } else if (entry.isFile()) {
@@ -494,7 +537,14 @@ ipcMain.handle('rename-file', async (event, { oldPath, newName } = {}) => {
       return { success: false, message: 'Já existe um arquivo com esse nome nesta pasta' };
     }
     await fs.promises.rename(oldPath, newPath);
-    return { success: true, newPath };
+    let backupSync = null;
+    try {
+      backupSync = await moveBackupWithModel(oldPath, newPath);
+    } catch (backupErr) {
+      console.warn('Falha ao sincronizar backup ao renomear:', backupErr);
+      backupSync = { moved: false, reason: 'error', message: backupErr.message };
+    }
+    return { success: true, newPath, backupSync };
   } catch (err) {
     return { success: false, message: err.message };
   }
@@ -610,18 +660,95 @@ ipcMain.handle('move-files', async (event, { items, onConflict } = {}) => {
         await moveFileAcrossDrives(from, to);
       }
       const stats = await fs.promises.stat(to);
+      let backupSync = null;
+      try {
+        backupSync = await moveBackupWithModel(from, to);
+      } catch (backupErr) {
+        console.warn('Falha ao sincronizar backup ao mover:', backupErr);
+        backupSync = { moved: false, reason: 'error', message: backupErr.message };
+      }
       Object.assign(result, {
         success: true,
         newPath: to,
         newName,
         size: stats.size,
-        lastModified: Math.round(stats.mtimeMs)
+        lastModified: Math.round(stats.mtimeMs),
+        backupSync
       });
     } catch (err) {
       result.message = err.message;
     }
   }
   return results;
+});
+
+// 7.3 Backup local do modelo (mesmo diretório, pasta oculta .vault3d-backups)
+ipcMain.handle('get-model-backup-statuses', async (event, filePaths) => {
+  const list = Array.isArray(filePaths) ? filePaths : [];
+  const map = {};
+  for (const raw of list) {
+    if (typeof raw !== 'string' || !guards.isModelFilePath(raw)) continue;
+    const original = path.normalize(raw);
+    try {
+      const info = await getModelBackupInfo(original);
+      map[original] = info || { hasBackup: false, backupPath: getModelBackupPath(original), backupSize: 0, backupLastModified: 0 };
+    } catch (err) {
+      map[original] = { hasBackup: false, backupPath: getModelBackupPath(original), backupSize: 0, backupLastModified: 0, error: err.message };
+    }
+  }
+  return map;
+});
+
+ipcMain.handle('create-model-backup', async (event, { filePath, overwrite } = {}) => {
+  if (!guards.isModelFilePath(filePath)) {
+    return { success: false, message: 'Arquivo de modelo inválido.' };
+  }
+  const original = path.normalize(filePath);
+  if (!fs.existsSync(original)) {
+    return { success: false, message: 'Arquivo original não encontrado no disco.' };
+  }
+  try {
+    const backupDir = getModelBackupDir(original);
+    const backupPath = getModelBackupPath(original);
+    await fs.promises.mkdir(backupDir, { recursive: true });
+    const exists = fs.existsSync(backupPath);
+    if (exists && !overwrite) {
+      const info = await getModelBackupInfo(original);
+      return { success: false, alreadyExists: true, message: 'Já existe um backup para este arquivo.', ...(info || {}) };
+    }
+    await fs.promises.copyFile(original, backupPath);
+    const info = await getModelBackupInfo(original);
+    return { success: true, created: !exists, updated: !!exists, ...(info || { backupPath }) };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
+});
+
+ipcMain.handle('restore-model-backup', async (event, { filePath } = {}) => {
+  if (!guards.isModelFilePath(filePath)) {
+    return { success: false, message: 'Arquivo de modelo inválido.' };
+  }
+  const original = path.normalize(filePath);
+  const backupPath = getModelBackupPath(original);
+  if (!fs.existsSync(backupPath)) {
+    return { success: false, message: 'Backup não encontrado para este arquivo.' };
+  }
+  try {
+    await fs.promises.mkdir(path.dirname(original), { recursive: true });
+    await fs.promises.copyFile(backupPath, original);
+    const st = await fs.promises.stat(original);
+    const info = await getModelBackupInfo(original);
+    return {
+      success: true,
+      restoredPath: original,
+      backupPath,
+      size: st.size,
+      lastModified: Math.round(st.mtimeMs),
+      ...(info || {})
+    };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
 });
 
 // 8. Cópia direta para a Área de Transferência nativa do Windows

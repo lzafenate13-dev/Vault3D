@@ -1154,6 +1154,7 @@ body.dashboard-body {
 
 .card-top-actions .btn-favorite,
 .card-top-actions .btn-card-rename,
+.card-top-actions .btn-card-backup,
 .card-top-actions .btn-card-trash {
   width: 32px;
   height: 32px;
@@ -1174,6 +1175,7 @@ body.dashboard-body {
 
 .model-card:hover .card-top-actions .btn-favorite,
 .model-card:hover .card-top-actions .btn-card-rename,
+.model-card:hover .card-top-actions .btn-card-backup,
 .model-card:hover .card-top-actions .btn-card-trash,
 .card-top-actions .btn-favorite.active {
   opacity: 1;
@@ -1214,6 +1216,7 @@ body.dashboard-body {
 
 .card-top-actions .btn-favorite:active,
 .card-top-actions .btn-card-rename:active,
+.card-top-actions .btn-card-backup:active,
 .card-top-actions .btn-card-trash:active {
   transform: scale(0.92);
 }
@@ -3491,3 +3494,68 @@ body.dashboard-body {
   color: #ffffff;
 }
 
+
+
+/* ===========================
+   Backup local de modelos
+   =========================== */
+.badge-backup-card {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #dbeafe;
+  background: rgba(37, 99, 235, 0.92);
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+  pointer-events: none;
+}
+.badge-format + .badge-backup-card { top: 36px; }
+.badge-sliced-card + .badge-backup-card { top: 36px; left: auto; right: 8px; }
+
+.card-top-actions .btn-card-backup:hover {
+  color: #93c5fd;
+  border-color: rgba(96,165,250,0.55);
+  background: rgba(30, 41, 59, 0.95);
+  transform: translateY(-1px);
+}
+.card-top-actions .btn-card-backup.has-backup {
+  color: #60a5fa;
+  border-color: rgba(96,165,250,0.45);
+  background: rgba(30, 58, 138, 0.35);
+}
+.model-card.has-backup .card-thumbnail-wrapper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(96,165,250,0.18);
+  pointer-events: none;
+}
+
+.modal-icon-btn.modal-backup-btn.has-backup,
+#btnModalBackup.has-backup {
+  color: #60a5fa;
+  border-color: rgba(96,165,250,0.45);
+  background: rgba(30, 58, 138, 0.20);
+}
+
+.backup-action-meta {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.06);
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sidebar-nav-item .badge-backup {
+  background: rgba(59,130,246,0.18);
+  color: #93c5fd;
+}

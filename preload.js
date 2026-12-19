@@ -47,6 +47,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Mover arquivos 3D entre as pastas conectadas
   moveFiles: (items, onConflict) => ipcRenderer.invoke('move-files', { items, onConflict }),
 
+  // Backup local do modelo (mesma pasta, subpasta oculta .vault3d-backups)
+  getModelBackupStatuses: (filePaths) => ipcRenderer.invoke('get-model-backup-statuses', filePaths),
+  createModelBackup: (filePath, options = {}) => ipcRenderer.invoke('create-model-backup', { filePath, overwrite: !!options.overwrite }),
+  restoreModelBackup: (filePath) => ipcRenderer.invoke('restore-model-backup', { filePath }),
+
   // Cópia nativa direta para a Área de Transferência do Windows
   copyToClipboard: (text) => ipcRenderer.invoke('copy-to-clipboard', text),
 
