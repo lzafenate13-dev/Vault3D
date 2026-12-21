@@ -117,8 +117,9 @@ const statsDuplicatesCell = document.getElementById('statsDuplicatesCell');
 const btnStatsReviewDuplicates = document.getElementById('btnStatsReviewDuplicates');
 
 // Elementos DOM do Topbar & Filtros
-const currentViewTitle = document.getElementById('currentViewTitle');
-const currentViewSub = document.getElementById('currentViewSub');
+// O título/subtítulo visíveis são os do cabeçalho da página (shellTitle/shellSubtitle).
+// IDs antigos (currentViewTitle/currentViewSub) não existem mais no HTML.
+const currentViewTitle = document.getElementById('shellTitle');
 const shellSubtitle = document.getElementById('shellSubtitle');
 const searchInput = document.getElementById('searchInput');
 const filterBtns = document.querySelectorAll('.sidebar-format-btn, .pill-btn');
@@ -367,8 +368,8 @@ function init() {
     }
   });
 
-  // Navegação da Barra Lateral (Todos / Favoritos / Em Alta / Duplicados / Filamentos / Calculadora / Configurações)
-  [navAllModels, navFavorites, navTrending, navDuplicates, navFilaments, navCalculator, navSettings].forEach(navBtn => {
+  // Navegação da Barra Lateral (Todos / Favoritos / Em Alta / Duplicados / Backups / Filamentos / Calculadora / Configurações)
+  [navAllModels, navFavorites, navTrending, navDuplicates, navBackups, navFilaments, navCalculator, navSettings].forEach(navBtn => {
     if (!navBtn) return;
     navBtn.addEventListener('click', () => {
       const section = navBtn.dataset.section || 'all';
@@ -715,7 +716,6 @@ function setNavSection(section) {
   const isSettings = section === 'settings';
   const isFilaments = section === 'filaments';
   const isCalculator = section === 'calculator';
-  const isBackups = section === 'backups';
   if (settingsContainer) settingsContainer.style.display = isSettings ? 'flex' : 'none';
   if (filamentsContainer) filamentsContainer.style.display = isFilaments ? 'flex' : 'none';
   if (calculatorContainer) calculatorContainer.style.display = isCalculator ? 'flex' : 'none';
@@ -794,17 +794,15 @@ function setNavSection(section) {
   if (currentViewTitle) {
     if (section === 'favorites') {
       currentViewTitle.textContent = 'Favoritos';
-      if (currentViewSub) currentViewSub.textContent = 'Modelos marcados com estrela';
+      if (shellSubtitle) shellSubtitle.textContent = 'Modelos marcados com estrela';
     } else if (section === 'duplicates') {
       currentViewTitle.textContent = 'Arquivos Duplicados';
-      if (currentViewSub) currentViewSub.textContent = 'Modelos com conteúdo idêntico na biblioteca';
+      if (shellSubtitle) shellSubtitle.textContent = 'Modelos com conteúdo idêntico na biblioteca';
     } else if (section === 'backups') {
       currentViewTitle.textContent = 'Backups';
-      if (currentViewSub) currentViewSub.textContent = 'Modelos com cópia de segurança local (.vault3d-backups)';
       if (shellSubtitle) shellSubtitle.textContent = 'Modelos com cópia de segurança local na pasta .vault3d-backups (mesmo diretório do arquivo).';
     } else {
-      currentViewTitle.textContent = 'Todos os Modelos';
-      if (currentViewSub) currentViewSub.textContent = 'Visualização de galeria';
+      currentViewTitle.textContent = 'Todos os modelos';
     }
   }
 
@@ -6280,13 +6278,8 @@ function updateTrendingRangeUI() {
     pill.textContent = meta.pillLabel;
   });
 
-  if (state.activeSection === 'trending') {
-    if (currentViewSub) {
-      currentViewSub.textContent = `Top 25 modelos mais baixados ${meta.shortSubLabel}`;
-    }
-    if (shellSubtitle) {
-      shellSubtitle.textContent = `Os 25 modelos mais baixados ${meta.subLabel} combinando MakerWorld e MakerOnline.`;
-    }
+  if (state.activeSection === 'trending' && shellSubtitle) {
+    shellSubtitle.textContent = `Os 25 modelos mais baixados ${meta.subLabel} combinando MakerWorld e MakerOnline.`;
   }
 }
 
