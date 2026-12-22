@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.3',
+    date: '2026-12-22',
+    title: 'Em Alta mais completo',
+    items: [
+      { icon: 'filter', title: 'Filtro de 30 dias', text: 'A aba Em Alta agora tem o período de 30 dias, além de 48h, 7 dias e 15 dias.' },
+      { icon: 'star', title: 'Filtrar por loja', text: 'Escolha Todos, somente MakerWorld ou somente MakerOnline no ranking Em Alta.' },
+      { icon: 'layers', title: 'Top 30', text: 'O ranking passou de 25 para 30 modelos mais baixados, unificando as duas lojas.' }
+    ]
+  },
+  {
     version: '1.7.2',
     date: '2026-12-22',
     title: 'Cores certas no 3D',

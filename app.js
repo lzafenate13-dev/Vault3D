@@ -126,6 +126,7 @@ const filterBtns = document.querySelectorAll('.sidebar-format-btn, .pill-btn');
 const btnRefreshFolders = document.getElementById('btnRefreshFolders');
 const btnRefreshTrending = document.getElementById('btnRefreshTrending');
 const trendingRangeGroup = document.getElementById('trendingRangeGroup');
+const trendingSourceGroup = document.getElementById('trendingSourceGroup');
 const trendingUpdatedLabel = document.getElementById('trendingUpdatedLabel');
 const sortControlWrap = document.getElementById('sortControlWrap');
 const selectSortOrder = document.getElementById('selectSortOrder');
@@ -354,6 +355,13 @@ function init() {
       const btn = e.target.closest('.trending-range-btn');
       if (!btn || !btn.dataset.range) return;
       setTrendingRange(btn.dataset.range);
+    });
+  }
+  if (trendingSourceGroup) {
+    trendingSourceGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('.trending-range-btn');
+      if (!btn || !btn.dataset.source) return;
+      setTrendingSource(btn.dataset.source);
     });
   }
   window.addEventListener('keydown', (e) => {
@@ -665,6 +673,7 @@ function init() {
     state.activeSection = 'all';
     if (trendingContainer) trendingContainer.style.display = 'none';
     if (trendingRangeGroup) trendingRangeGroup.style.display = 'none';
+    if (trendingSourceGroup) trendingSourceGroup.style.display = 'none';
     if (btnRefreshTrending) btnRefreshTrending.style.display = 'none';
     if (trendingUpdatedLabel) trendingUpdatedLabel.style.display = 'none';
     if (dropZone) dropZone.style.display = 'block';
@@ -732,6 +741,7 @@ function setNavSection(section) {
     if (galleryContainer) galleryContainer.style.display = 'none';
     if (trendingContainer) trendingContainer.style.display = 'none';
     if (trendingRangeGroup) trendingRangeGroup.style.display = 'none';
+    if (trendingSourceGroup) trendingSourceGroup.style.display = 'none';
     if (btnRefreshTrending) btnRefreshTrending.style.display = 'none';
     if (trendingUpdatedLabel) trendingUpdatedLabel.style.display = 'none';
     if (sortControlWrap) sortControlWrap.style.display = 'none';
@@ -768,6 +778,7 @@ function setNavSection(section) {
     if (selectionActionBar) selectionActionBar.style.display = 'none';
     if (trendingContainer) trendingContainer.style.display = 'flex';
     if (trendingRangeGroup) trendingRangeGroup.style.display = 'inline-flex';
+    if (trendingSourceGroup) trendingSourceGroup.style.display = 'inline-flex';
     if (btnRefreshTrending) btnRefreshTrending.style.display = 'inline-flex';
     loadAndRenderTrending(false);
     return;
@@ -6225,38 +6236,57 @@ function escapeHtml(str) {
 }
 
 // ==========================================
-// Seção "Em Alta" (Top 25 mais baixados - Ranking unificado 48h / 7 dias / 15 dias - MakerWorld & MakerOnline)
+// Seção "Em Alta" (Top 30 mais baixados - Ranking unificado 48h/7d/15d/30d - MakerWorld & MakerOnline)
 // ==========================================
-const TRENDING_STORAGE_KEY = 'vault3d_trending_cache_v4';
+const TRENDING_STORAGE_KEY = 'vault3d_trending_cache_v5';
 const TRENDING_RANGE_STORAGE_KEY = 'vault3d_trending_range';
+const TRENDING_SOURCE_STORAGE_KEY = 'vault3d_trending_source';
 const TRENDING_LOCAL_TTL = 15 * 60 * 1000; // 15 minutos
-const TRENDING_TOP_LIMIT = 25;
+const TRENDING_TOP_LIMIT = 30;
 
 const TRENDING_RANGE_META = {
   '48h': {
     key: '48h',
     hours: 48,
-    pillLabel: 'Top 25 · Últimas 48h',
+    label: 'Últimas 48h',
+    pillLabel: 'Top 30 · Últimas 48h',
     subLabel: 'nas últimas 48 horas',
     shortSubLabel: 'nas últimas 48h',
-    fallbackRel: 'Últimas 48h'
+    fallbackRel: 'últimas 48h'
   },
   '7d': {
     key: '7d',
     hours: 7 * 24,
-    pillLabel: 'Top 25 · Últimos 7 dias',
+    label: 'Últimos 7 dias',
+    pillLabel: 'Top 30 · Últimos 7 dias',
     subLabel: 'nos últimos 7 dias',
     shortSubLabel: 'nos últimos 7 dias',
-    fallbackRel: 'Últimos 7 dias'
+    fallbackRel: 'últimos 7 dias'
   },
   '15d': {
     key: '15d',
     hours: 15 * 24,
-    pillLabel: 'Top 25 · Últimos 15 dias',
+    label: 'Últimos 15 dias',
+    pillLabel: 'Top 30 · Últimos 15 dias',
     subLabel: 'nos últimos 15 dias',
     shortSubLabel: 'nos últimos 15 dias',
-    fallbackRel: 'Últimos 15 dias'
+    fallbackRel: 'últimos 15 dias'
+  },
+  '30d': {
+    key: '30d',
+    hours: 30 * 24,
+    label: 'Últimos 30 dias',
+    pillLabel: 'Top 30 · Últimos 30 dias',
+    subLabel: 'nos últimos 30 dias',
+    shortSubLabel: 'nos últimos 30 dias',
+    fallbackRel: 'últimos 30 dias'
   }
+};
+
+const TRENDING_SOURCE_META = {
+  all: { key: 'all', label: 'MakerWorld e MakerOnline', sub: 'combinando MakerWorld e MakerOnline' },
+  makerworld: { key: 'makerworld', label: 'MakerWorld', sub: 'apenas no MakerWorld' },
+  makeronline: { key: 'makeronline', label: 'MakerOnline', sub: 'apenas no MakerOnline' }
 };
 
 function getInitialTrendingRange() {
@@ -6267,9 +6297,18 @@ function getInitialTrendingRange() {
   return '48h';
 }
 
+function getInitialTrendingSource() {
+  try {
+    const saved = localStorage.getItem(TRENDING_SOURCE_STORAGE_KEY);
+    if (saved && TRENDING_SOURCE_META[saved]) return saved;
+  } catch (_) {}
+  return 'all';
+}
+
 const trendingState = {
   loading: false,
   range: getInitialTrendingRange(),
+  source: getInitialTrendingSource(),
   data: null
 };
 
@@ -6277,8 +6316,28 @@ function getCurrentTrendingRangeMeta() {
   return TRENDING_RANGE_META[trendingState.range] || TRENDING_RANGE_META['48h'];
 }
 
+function getCurrentTrendingSourceMeta() {
+  return TRENDING_SOURCE_META[trendingState.source] || TRENDING_SOURCE_META.all;
+}
+
+function getTrendingPillLabel() {
+  const meta = getCurrentTrendingRangeMeta();
+  const src = getCurrentTrendingSourceMeta();
+  const rangeLabel = meta.label || meta.shortSubLabel || 'Últimas 48h';
+  return src.key === 'all'
+    ? `Top ${TRENDING_TOP_LIMIT} · ${rangeLabel}`
+    : `Top ${TRENDING_TOP_LIMIT} · ${src.label} · ${rangeLabel}`;
+}
+
+function getTrendingSubLabel() {
+  const meta = getCurrentTrendingRangeMeta();
+  const src = getCurrentTrendingSourceMeta();
+  return `Os ${TRENDING_TOP_LIMIT} modelos mais baixados ${meta.subLabel} ${src.sub}.`;
+}
+
 function updateTrendingRangeUI() {
   const meta = getCurrentTrendingRangeMeta();
+  const src = getCurrentTrendingSourceMeta();
 
   if (trendingRangeGroup) {
     trendingRangeGroup.querySelectorAll('.trending-range-btn').forEach((btn) => {
@@ -6287,13 +6346,28 @@ function updateTrendingRangeUI() {
       btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
   }
+  if (trendingSourceGroup) {
+    trendingSourceGroup.querySelectorAll('.trending-range-btn').forEach((btn) => {
+      const isActive = btn.dataset.source === src.key;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+  }
 
-  document.querySelectorAll('[data-trending-window-pill]').forEach((pill) => {
-    pill.textContent = meta.pillLabel;
+  document.querySelectorAll('[data-trending-vendor]').forEach((el) => {
+    const vendor = el.dataset.trendingVendor;
+    el.style.display = (src.key === 'all' || src.key === vendor) ? '' : 'none';
   });
 
+  const pillLabel = getTrendingPillLabel();
+  document.querySelectorAll('[data-trending-window-pill]').forEach((pill) => {
+    pill.textContent = pillLabel;
+  });
+  const sub = document.getElementById('trendingPlatformSub');
+  if (sub) sub.textContent = getTrendingSubLabel();
+
   if (state.activeSection === 'trending' && shellSubtitle) {
-    shellSubtitle.textContent = `Os 25 modelos mais baixados ${meta.subLabel} combinando MakerWorld e MakerOnline.`;
+    shellSubtitle.textContent = getTrendingSubLabel();
   }
 }
 
@@ -6312,6 +6386,18 @@ function setTrendingRange(rangeKey) {
   }
 }
 
+function setTrendingSource(sourceKey) {
+  if (!TRENDING_SOURCE_META[sourceKey]) return;
+  trendingState.source = sourceKey;
+  try {
+    localStorage.setItem(TRENDING_SOURCE_STORAGE_KEY, sourceKey);
+  } catch (_) {}
+  updateTrendingRangeUI();
+  if (trendingState.data) {
+    renderTrendingSection(trendingState.data);
+  }
+}
+
 function normalizeTrendingPayload(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const pickArr = (obj, k1, k2) => {
@@ -6326,7 +6412,7 @@ function normalizeTrendingPayload(raw) {
   const rawRanges = (raw.ranges && typeof raw.ranges === 'object') ? raw.ranges : {};
 
   const ranges = {};
-  ['48h', '7d', '15d'].forEach((rk) => {
+  ['48h', '7d', '15d', '30d'].forEach((rk) => {
     const rObj = rawRanges[rk];
     const mwList = pickArr(rObj, 'makerWorld', 'makerworld');
     const moList = pickArr(rObj, 'makerOnline', 'makeronline');
@@ -6337,7 +6423,7 @@ function normalizeTrendingPayload(raw) {
   });
 
   const activeRange = ranges[trendingState.range] || ranges['48h'];
-  const hasAny = ['48h', '7d', '15d'].some(
+  const hasAny = ['48h', '7d', '15d', '30d'].some(
     (rk) => ranges[rk].makerWorld.length > 0 || ranges[rk].makerOnline.length > 0
   );
 
@@ -6367,6 +6453,7 @@ function getListsForCurrentRange(payload) {
 function buildUnifiedTop25(mwList, moList) {
   const combined = [];
   const seen = new Set();
+  const source = (trendingState && trendingState.source) || 'all';
 
   const pushUnique = (arr, defaultSite) => {
     if (!Array.isArray(arr)) return;
@@ -6380,8 +6467,8 @@ function buildUnifiedTop25(mwList, moList) {
     }
   };
 
-  pushUnique(mwList, 'makerworld');
-  pushUnique(moList, 'makeronline');
+  if (source === 'all' || source === 'makerworld') pushUnique(mwList, 'makerworld');
+  if (source === 'all' || source === 'makeronline') pushUnique(moList, 'makeronline');
 
   combined.sort(
     (a, b) =>
@@ -6512,11 +6599,12 @@ async function fetchMakerOnlineAllRangesClient() {
     return {
       '48h': buildTopForHours(48),
       '7d': buildTopForHours(7 * 24),
-      '15d': buildTopForHours(15 * 24)
+      '15d': buildTopForHours(15 * 24),
+      '30d': buildTopForHours(30 * 24)
     };
   } catch (err) {
     console.warn('Erro no fallback MakerOnline:', err);
-    return { '48h': [], '7d': [], '15d': [] };
+    return { '48h': [], '7d': [], '15d': [], '30d': [] };
   }
 }
 
@@ -6540,7 +6628,7 @@ async function prefetchTrendingSilent() {
     if (res && (!res.ranges?.['7d']?.makerOnline || res.ranges['7d'].makerOnline.length < 15)) {
       const moByRange = await fetchMakerOnlineAllRangesClient().catch(() => null);
       if (moByRange) {
-        ['48h', '7d', '15d'].forEach((rk) => {
+        ['48h', '7d', '15d', '30d'].forEach((rk) => {
           if (moByRange[rk]?.length) res.ranges[rk].makerOnline = moByRange[rk];
         });
       }
@@ -6556,7 +6644,7 @@ async function prefetchTrendingSilent() {
 }
 
 /**
- * Carrega e renderiza os 25 modelos Em Alta (MakerWorld + MakerOnline unificados em 48h, 7d ou 15d)
+ * Carrega e renderiza os modelos Em Alta (MakerWorld + MakerOnline unificados por período/fonte)
  */
 async function loadAndRenderTrending(force = false) {
   if (!trendingContainer) return;
@@ -6566,7 +6654,8 @@ async function loadAndRenderTrending(force = false) {
   const cached = trendingState.data || loadTrendingFromLocalCache();
   const hasFullMoRanges = cached?.ranges?.['48h']?.makerOnline?.length >= 15 &&
     cached?.ranges?.['7d']?.makerOnline?.length >= 15 &&
-    cached?.ranges?.['15d']?.makerOnline?.length >= 15;
+    cached?.ranges?.['15d']?.makerOnline?.length >= 15 &&
+    cached?.ranges?.['30d']?.makerOnline?.length >= 15;
   const isCacheFresh = cached && cached.updatedAt && (Date.now() - cached.updatedAt < TRENDING_LOCAL_TTL) &&
     cached?.ranges?.['48h']?.makerWorld?.length > 0 &&
     hasFullMoRanges;
@@ -6585,7 +6674,7 @@ async function loadAndRenderTrending(force = false) {
     trendingState.data = cached;
     renderTrendingSection(cached);
   } else if (targetGrid) {
-    renderTrendingSkeletons(targetGrid, 'Buscando os 25 modelos em alta no MakerWorld e MakerOnline...');
+    renderTrendingSkeletons(targetGrid, `Buscando os ${TRENDING_TOP_LIMIT} modelos em alta no MakerWorld e MakerOnline...`);
   }
 
   if (trendingState.loading) return;
@@ -6606,21 +6695,23 @@ async function loadAndRenderTrending(force = false) {
     const missingMoRanges = !payload ||
       (payload.ranges?.['48h']?.makerOnline?.length || 0) < 15 ||
       (payload.ranges?.['7d']?.makerOnline?.length || 0) < 15 ||
-      (payload.ranges?.['15d']?.makerOnline?.length || 0) < 15;
+      (payload.ranges?.['15d']?.makerOnline?.length || 0) < 15 ||
+      (payload.ranges?.['30d']?.makerOnline?.length || 0) < 15;
 
     if (missingMoRanges) {
-      const moByRange = await fetchMakerOnlineAllRangesClient().catch(() => ({ '48h': [], '7d': [], '15d': [] }));
+      const moByRange = await fetchMakerOnlineAllRangesClient().catch(() => ({ '48h': [], '7d': [], '15d': [], '30d': [] }));
       if (!payload) {
         payload = normalizeTrendingPayload({
           ranges: {
             '48h': { makerWorld: cached?.ranges?.['48h']?.makerWorld || [], makerOnline: moByRange['48h'] || [] },
             '7d': { makerWorld: cached?.ranges?.['7d']?.makerWorld || [], makerOnline: moByRange['7d'] || [] },
-            '15d': { makerWorld: cached?.ranges?.['15d']?.makerWorld || [], makerOnline: moByRange['15d'] || [] }
+            '15d': { makerWorld: cached?.ranges?.['15d']?.makerWorld || [], makerOnline: moByRange['15d'] || [] },
+            '30d': { makerWorld: cached?.ranges?.['30d']?.makerWorld || [], makerOnline: moByRange['30d'] || [] }
           },
           updatedAt: Date.now()
         });
       } else {
-        ['48h', '7d', '15d'].forEach((rk) => {
+        ['48h', '7d', '15d', '30d'].forEach((rk) => {
           if (moByRange[rk] && moByRange[rk].length > 0) {
             payload.ranges[rk].makerOnline = moByRange[rk];
           }
@@ -6632,7 +6723,7 @@ async function loadAndRenderTrending(force = false) {
 
     // Preservar cache anterior de uma plataforma caso uma requisição pontual tenha falhado por rede
     if (cached && cached.ranges) {
-      ['48h', '7d', '15d'].forEach((rk) => {
+      ['48h', '7d', '15d', '30d'].forEach((rk) => {
         if ((!payload.ranges[rk].makerWorld || payload.ranges[rk].makerWorld.length === 0) &&
             cached.ranges[rk]?.makerWorld?.length) {
           payload.ranges[rk].makerWorld = cached.ranges[rk].makerWorld;
@@ -6649,7 +6740,7 @@ async function loadAndRenderTrending(force = false) {
     renderTrendingSection(payload);
 
     if (force) {
-      showToast('Ranking Top 25 Em Alta atualizado com sucesso! 🔥', 'success');
+      showToast(`Ranking Top ${TRENDING_TOP_LIMIT} Em Alta atualizado com sucesso!`, 'success');
     }
   } catch (err) {
     console.warn('Erro ao buscar modelos Em Alta:', err);
@@ -6700,7 +6791,7 @@ function renderTrendingEmptyOrError(gridEl, platformName, platformUrl) {
   if (!gridEl) return;
   gridEl.innerHTML = `
     <div class="trending-empty-box">
-      <p>Não foi possível carregar o Top 25 de <strong>${escapeHtml(platformName)}</strong> neste momento.</p>
+      <p>Não foi possível carregar o Top ${TRENDING_TOP_LIMIT} de <strong>${escapeHtml(platformName)}</strong> neste momento.</p>
       <div class="trending-empty-actions">
         <button type="button" class="btn-secondary btn-retry-trending">Tentar novamente</button>
         <a href="${escapeHtml(platformUrl)}" target="_blank" rel="noopener noreferrer" class="btn-secondary trending-ext-fallback">Abrir ${escapeHtml(platformName)} ↗</a>
@@ -6870,12 +6961,13 @@ function renderTrendingSection(payload) {
   }
 
   const { makerWorld: mwList, makerOnline: moList } = getListsForCurrentRange(payload);
-  const unifiedTop25 = buildUnifiedTop25(mwList, moList);
+  const unifiedTop = buildUnifiedTop25(mwList, moList);
+  const src = getCurrentTrendingSourceMeta();
 
   const query = (state.searchQuery || '').toLowerCase().trim();
   const filteredItems = !query
-    ? unifiedTop25
-    : unifiedTop25.filter(it =>
+    ? unifiedTop
+    : unifiedTop.filter(it =>
         (it.title && it.title.toLowerCase().includes(query)) ||
         (it.originalTitle && it.originalTitle.toLowerCase().includes(query)) ||
         (it.author && it.author.toLowerCase().includes(query))
@@ -6883,15 +6975,16 @@ function renderTrendingSection(payload) {
 
   const targetGrid = trendingUnifiedGrid || trendingMakerWorldGrid;
   if (targetGrid) {
-    if (unifiedTop25.length > 0) {
+    if (unifiedTop.length > 0) {
       targetGrid.innerHTML = '';
       if (filteredItems.length === 0) {
-        targetGrid.innerHTML = `<div class="trending-empty-box"><p>Nenhum modelo do Top 25 Em Alta corresponde à busca "${escapeHtml(state.searchQuery)}".</p></div>`;
+        targetGrid.innerHTML = `<div class="trending-empty-box"><p>Nenhum modelo do Top ${TRENDING_TOP_LIMIT} Em Alta corresponde à busca "${escapeHtml(state.searchQuery)}".</p></div>`;
       } else {
         filteredItems.forEach(item => targetGrid.appendChild(createTrendingCard(item)));
       }
     } else {
-      renderTrendingEmptyOrError(targetGrid, 'MakerWorld e MakerOnline', 'https://makerworld.com/pt/3d-models');
+      const fallbackUrl = src.key === 'makeronline' ? 'https://www.makeronline.com' : 'https://makerworld.com/pt/3d-models';
+      renderTrendingEmptyOrError(targetGrid, src.label, fallbackUrl);
     }
   }
 }
@@ -6909,6 +7002,7 @@ window.renderFolderChips = renderFolderChips;
 window.updateStatsBadge = updateStatsBadge;
 window.setNavSection = setNavSection;
 window.setTrendingRange = setTrendingRange;
+window.setTrendingSource = setTrendingSource;
 window.loadAndRenderTrending = loadAndRenderTrending;
 window.getModelCacheKey = getModelCacheKey;
 window.getCachedThumbnail = getCachedThumbnail;

@@ -784,13 +784,13 @@ ipcMain.handle('fetch-makeronline-json', async (event, url, options = {}) => {
   }
 });
 
-// 9. Busca dos modelos Em Alta (Top 5 em 48h, 7 dias e 15 dias) no MakerWorld e MakerOnline
+// 9. Busca dos modelos Em Alta (Top 30 em 48h, 7, 15 e 30 dias) no MakerWorld e MakerOnline
 let trendingCache = null;
 let trendingFetchPromise = null;
 const TRENDING_CACHE_TTL = 15 * 60 * 1000; // 15 minutos
 
 async function fetchMakerOnlineAllRanges() {
-  const emptyRanges = { '48h': [], '7d': [], '15d': [] };
+  const emptyRanges = { '48h': [], '7d': [], '15d': [], '30d': [] };
   try {
     const fetchPage = (page) =>
       fetch('https://www.makeronline.com/api/search/model', {
@@ -839,14 +839,14 @@ async function fetchMakerOnlineAllRanges() {
         const t = parseMoTime(m.publish_time);
         return t > 0 ? t >= cutoff : true;
       });
-      if (pool.length < 25) {
+      if (pool.length < 30) {
         pool = allRecent;
       }
       const sorted = pool.slice().sort((a, b) =>
         (Number(b.download_num) || 0) - (Number(a.download_num) || 0) ||
         (Number(b.like_num) || 0) - (Number(a.like_num) || 0)
       );
-      return sorted.slice(0, 25).map((m, idx) => {
+      return sorted.slice(0, 30).map((m, idx) => {
         const pubMs = parseMoTime(m.publish_time);
         const slug = String(m.title || 'model')
           .trim()
@@ -872,7 +872,8 @@ async function fetchMakerOnlineAllRanges() {
     return {
       '48h': buildTopForHours(48),
       '7d': buildTopForHours(7 * 24),
-      '15d': buildTopForHours(15 * 24)
+      '15d': buildTopForHours(15 * 24),
+      '30d': buildTopForHours(30 * 24)
     };
   } catch (err) {
     console.warn('Erro ao buscar Em Alta do MakerOnline:', err);
@@ -881,7 +882,7 @@ async function fetchMakerOnlineAllRanges() {
 }
 
 async function fetchMakerWorldAllRanges() {
-  const emptyRanges = { '48h': [], '7d': [], '15d': [] };
+  const emptyRanges = { '48h': [], '7d': [], '15d': [], '30d': [] };
   let win = null;
   try {
     win = new BrowserWindow({
@@ -964,13 +965,13 @@ async function fetchMakerWorldAllRanges() {
         const t = d.createTime ? Date.parse(d.createTime) : 0;
         return t > 0 && t >= cutoff;
       });
-      if (pool.length < 25) {
+      if (pool.length < 30) {
         const fallbackCutoff = now - Math.max(hours * 2, 96) * 3600 * 1000;
         const poolFallback = items.filter((d) => {
           const t = d.createTime ? Date.parse(d.createTime) : 0;
           return t > 0 && t >= fallbackCutoff;
         });
-        pool = poolFallback.length >= 25 ? poolFallback : items;
+        pool = poolFallback.length >= 30 ? poolFallback : items;
       }
 
       const sorted = pool.slice().sort((a, b) =>
@@ -978,7 +979,7 @@ async function fetchMakerWorldAllRanges() {
         (Number(b.likeCount) || 0) - (Number(a.likeCount) || 0)
       );
 
-      return sorted.slice(0, 25).map((d, idx) => {
+      return sorted.slice(0, 30).map((d, idx) => {
         const slugPart = d.slug ? `-${d.slug}` : '';
         return {
           rank: idx + 1,
@@ -1001,7 +1002,8 @@ async function fetchMakerWorldAllRanges() {
     return {
       '48h': buildTopForHours(48),
       '7d': buildTopForHours(7 * 24),
-      '15d': buildTopForHours(15 * 24)
+      '15d': buildTopForHours(15 * 24),
+      '30d': buildTopForHours(30 * 24)
     };
   } catch (err) {
     console.warn('Erro ao buscar Em Alta do MakerWorld:', err);
@@ -1015,7 +1017,7 @@ async function fetchMakerWorldAllRanges() {
 
 ipcMain.handle('fetch-trending-models', async (event, options = {}) => {
   const force = Boolean(options && options.force);
-  const reqRange = ['48h', '7d', '15d'].includes(options?.range) ? options.range : '48h';
+  const reqRange = ['48h', '7d', '15d', '30d'].includes(options?.range) ? options.range : '48h';
 
   if (!force && trendingCache && Date.now() - trendingCache.updatedAt < TRENDING_CACHE_TTL) {
     const rData = trendingCache.ranges?.[reqRange] || {
@@ -1044,7 +1046,8 @@ ipcMain.handle('fetch-trending-models', async (event, options = {}) => {
       const ranges = {
         '48h': { makerWorld: mwRanges['48h'] || [], makerOnline: moRanges['48h'] || [] },
         '7d': { makerWorld: mwRanges['7d'] || [], makerOnline: moRanges['7d'] || [] },
-        '15d': { makerWorld: mwRanges['15d'] || [], makerOnline: moRanges['15d'] || [] }
+        '15d': { makerWorld: mwRanges['15d'] || [], makerOnline: moRanges['15d'] || [] },
+        '30d': { makerWorld: mwRanges['30d'] || [], makerOnline: moRanges['30d'] || [] }
       };
       const active = ranges[reqRange] || ranges['48h'];
       const result = {
