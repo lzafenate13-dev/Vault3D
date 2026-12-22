@@ -6,6 +6,15 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.2',
+    date: '2026-12-22',
+    title: 'Cores certas no 3D',
+    items: [
+      { icon: 'palette', title: 'Cor do filamento no 3D', text: 'Ao abrir a aba 3D de um 3MF, o modelo aparece com a cor do filamento configurada no arquivo, em vez de ficar todo verde.' },
+      { icon: 'layers', title: 'Cores do modelo preservadas', text: 'Quando o 3MF traz cores por peça ou por material, o visualizador 3D mostra essas cores no modelo.' }
+    ]
+  },
+  {
     version: '1.7.1',
     date: '2026-11-29',
     title: 'Suas pastas não somem mais',
