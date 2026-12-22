@@ -2,13 +2,14 @@ import * as THREE from './vendor/three.module.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { generateSTLThumbnail, generateSVGThumbnail, loadSVGImage, extract3MFThumbnail, extract3MFCoverOptions, parse3MFGeometry } from './thumbnail-generator.js';
 import { readSVGText, parseSVGSize } from './svg-parser.js';
-import { enrichFromMakerOnline } from './threemf-extras.js';
+import { enrichFromMakerOnline, siteFromUrl } from './threemf-extras.js';
 import JSZip from './vendor/jszip.js';
 import { parseSTL } from './stl-parser.js';
 import { initAuth, getAuthenticatedUser, isTestMode } from './auth.js';
 import { startUsageTracking } from './usage-tracker.js';
 import { openFoldersDB, getModelCacheKey, getCachedThumbnail, saveCachedThumbnail, clearThumbnailCache, pruneThumbnailCache, renameFolderInThumbnailCache, saveFolderToDB, removeFolderFromDB, getAllFoldersFromDB } from './library-db.js';
 import { loadFavorites, saveFavorites, applyFavorites, addFileFavorite, removeFileFavorite, renameFolderFavorites, favoriteKeyOf } from './favorites.js';
+import { getModelLink, setModelLink, applyModelLinks, renameFolderModelLinks, retargetModelLink, removeModelLinksForModels, isValidModelLink } from './custom-links.js';
 import { initWhatsNew } from './whats-new.js';
 import { initFilamentStock, renderFilamentPage, setFilamentSearch, filamentStatusHtml, hasSpools } from './filament-stock.js';
 import { initCalculator, showCalculator } from './calculator-page.js';
@@ -1516,6 +1517,7 @@ async function locateMissingFolder(missing) {
   if (!isSameFolderName(missing.name, scan.folderName)) {
     const favs = loadFavorites();
     if (renameFolderFavorites(favs, missing.name, scan.folderName)) saveFavorites(favs);
+    renameFolderModelLinks(missing.name, scan.folderName);
     await renameFolderInThumbnailCache(missing.name, scan.folderName);
     delete state.folderDiskPaths[missing.name];
   }
@@ -1565,6 +1567,7 @@ async function addFilesToLibrary(files, folderName, { persist = true, folderId: 
     duplicateOrigins: ''
   }));
   if (applyFavorites(savedFavs, newModels)) saveFavorites(savedFavs);
+  applyModelLinks(newModels);
 
   // Evitar duplicar pasta se já existir com o mesmo nome ou ID
   const existingFolderIndex = state.folders.findIndex(f => 
@@ -1769,6 +1772,8 @@ async function refreshConnectedFolders() {
         diskPath: rootPath
       });
     }
+
+    applyModelLinks(state.models);
 
     if (totalAdded > 0 || totalRemoved > 0 || totalUpdated > 0) {
       state.models.sort((a, b) => compareModelNames(a.name, b.name));
@@ -2397,6 +2402,8 @@ async function renameModelFile(model, newBaseName) {
     addFileFavorite(favs, model);
     saveFavorites(favs);
   }
+  // O link personalizado acompanha o novo nome (mesmo padrão dos favoritos)
+  retargetModelLink(oldFavRef, model);
 
   // Migrar miniatura e capa escolhida para a nova chave no IndexedDB
   if (model.thumbnailUrl) {
@@ -2573,6 +2580,8 @@ async function openEditCardModal(item) {
   const nameLabel = document.getElementById('editCardNameLabel');
   const nameInput = document.getElementById('editCardNameInput');
   const extBadge = document.getElementById('editCardExtBadge');
+  const linkInput = document.getElementById('editCardLinkInput');
+  const linkHint = document.getElementById('editCardLinkHint');
   const fileInput = document.getElementById('editCardCustomCoverInput');
   const btnConfirm = document.getElementById('btnConfirmEditCard');
 
@@ -2623,11 +2632,14 @@ async function openEditCardModal(item) {
 
   const currentSource = item.coverSource || 'auto';
 
+  const initialLink = getModelLink(item) || '';
+
   editCardState = {
     token,
     item,
     initialBaseName: baseName,
     ext,
+    initialLink,
     options: initialOptions,
     selectedSource: currentSource,
     initialSource: currentSource,
@@ -2640,8 +2652,8 @@ async function openEditCardModal(item) {
   if (titleEl) titleEl.textContent = 'Editar arquivo';
   if (subEl) {
     subEl.textContent = item.type === '3mf'
-      ? 'Altere o nome ou escolha entre as fotos internas do 3MF e do computador'
-      : `Altere o nome ou escolha uma foto personalizada para representar este ${item.type.toUpperCase()}`;
+      ? 'Altere o nome, o link da página ou escolha entre as fotos internas do 3MF e do computador'
+      : `Altere o nome, o link da página ou escolha uma foto personalizada para este ${item.type.toUpperCase()}`;
   }
   if (nameLabel) nameLabel.textContent = 'Nome do arquivo';
   if (extBadge) {
@@ -2649,6 +2661,20 @@ async function openEditCardModal(item) {
     extBadge.hidden = false;
   }
   nameInput.value = baseName;
+  if (linkInput) linkInput.value = initialLink;
+  if (linkHint) {
+    const autoSrc = item.extras && item.extras.source;
+    if (initialLink) {
+      linkHint.textContent = 'Link salvo: a tela de detalhes abre direto neste endereço. Limpe o campo para voltar ao automático.';
+    } else if (autoSrc && autoSrc.url) {
+      const site = SOURCE_SITES[autoSrc.site] || SOURCE_SITES.web;
+      linkHint.textContent = autoSrc.search
+        ? `Sem link salvo: hoje a tela de detalhes faz uma busca no ${site.name}.`
+        : `Sem link salvo: origem detectada ${autoSrc.url}`;
+    } else {
+      linkHint.textContent = 'Cole o endereço da página do modelo para abrir direto na tela de detalhes, sem pesquisa.';
+    }
+  }
 
   renderEditCardCoverGrid();
   modal.style.display = 'flex';
@@ -2728,14 +2754,22 @@ async function confirmEditCardModal() {
   if (!editCardState || editCardState.saving) return;
 
   const nameInput = document.getElementById('editCardNameInput');
+  const linkInput = document.getElementById('editCardLinkInput');
   const btnConfirm = document.getElementById('btnConfirmEditCard');
   const rawName = nameInput ? nameInput.value.trim() : '';
+  const rawLink = linkInput ? linkInput.value.trim() : (editCardState.initialLink || '');
 
   const { item } = editCardState;
 
   if (!rawName) {
     showToast('O nome do arquivo não pode ficar vazio.', 'error');
     if (nameInput) nameInput.focus();
+    return;
+  }
+
+  if (rawLink && !isValidModelLink(rawLink)) {
+    showToast('Informe um link válido começando com https:// (ou http://).', 'error');
+    if (linkInput) linkInput.focus();
     return;
   }
 
@@ -2756,6 +2790,20 @@ async function confirmEditCardModal() {
         if (btnConfirm) btnConfirm.disabled = false;
         if (nameInput) nameInput.focus();
         return;
+      }
+    }
+
+    const linkChanged = rawLink !== (editCardState.initialLink || '');
+    if (linkChanged) {
+      if (!setModelLink(item, rawLink)) {
+        showToast('Não foi possível salvar o link do arquivo.', 'error');
+        editCardState.saving = false;
+        if (btnConfirm) btnConfirm.disabled = false;
+        return;
+      }
+      item.customLink = rawLink || null;
+      if (state.modalItem && state.modalItem.id === item.id) {
+        fillModalExtras(state.modalItem);
       }
     }
 
@@ -2807,6 +2855,8 @@ async function confirmEditCardModal() {
     if (nameChanged) {
       renderGallery();
       updateStatsBadge();
+    } else if (linkChanged) {
+      showToast(rawLink ? 'Link do arquivo salvo! Agora o detalhe abre direto nessa página.' : 'Link do arquivo removido.', 'success');
     } else if (coverChanged) {
       showToast('Foto de capa atualizada!', 'success');
     }
@@ -3049,6 +3099,7 @@ async function removeModelsFromLibrary(removed) {
     });
   });
   if (favsChanged) saveFavorites(favs);
+  removeModelLinksForModels(removed, state.models);
 
   // Contadores das pastas conectadas
   state.folders.forEach(folder => {
@@ -3241,6 +3292,8 @@ function applyModelMove(model, folder, subPath, res) {
     addFileFavorite(favs, model);
     saveFavorites(favs);
   }
+  // O link personalizado acompanha o arquivo na pasta nova
+  retargetModelLink(oldFavRef, model);
 
   if (model.thumbnailUrl) {
     saveCachedThumbnail(getModelCacheKey(model), {
@@ -4318,7 +4371,7 @@ function createModelCard(model) {
             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
           </svg>
         </button>
-        <button class="btn-card-rename" title="Editar nome e foto de capa" aria-label="Editar nome e foto de capa" type="button">
+        <button class="btn-card-rename" title="Editar nome, foto de capa e link do arquivo" aria-label="Editar nome, foto de capa e link do arquivo" type="button">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
           </svg>
@@ -5325,27 +5378,45 @@ function getModelExtras(model) {
   return (model && model.extras) || null;
 }
 
+/** Origem efetiva do modelo: o link salvo pelo usuário tem prioridade sobre a detectada no arquivo */
+function getEffectiveSource(model) {
+  const customUrl = model ? getModelLink(model) : null;
+  if (customUrl && isValidModelLink(customUrl)) {
+    return { site: siteFromUrl(customUrl) || 'web', url: customUrl, custom: true };
+  }
+  return (model && model.extras && model.extras.source) || null;
+}
+
 /**
  * Painel lateral: Autor e origem, Impressão, Filamentos e Anexos (dados de dentro do 3MF)
  */
 function fillModalExtras(model) {
   const extras = getModelExtras(model);
+  const source = getEffectiveSource(model);
   const show =(id, visible) => { const el = document.getElementById(id); if (el) el.hidden = !visible; };
 
   // Autor e origem
-  const hasAuthor = !!(extras && (extras.designer || extras.description || extras.license || extras.source));
+  const hasAuthor = !!(source || (extras && (extras.designer || extras.description || extras.license)));
   show('modalAuthorSection', hasAuthor);
+  if (!hasAuthor) {
+    show('modalSourceRow', false);
+    const link = document.getElementById('modalSourceLink');
+    if (link) {
+      link.removeAttribute('href');
+      link.firstChild.textContent = 'Abrir página ';
+    }
+  }
   if (hasAuthor) {
-    const name = extras.designer || 'Autor não informado';
+    const name = (extras && extras.designer) || 'Autor não informado';
     const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
     document.getElementById('modalAuthorAvatar').textContent = initials;
     document.getElementById('modalAuthorName').textContent = name;
     let sub = '';
-    if (extras.created) {
+    if (extras && extras.created) {
       const d = new Date(extras.created);
       sub = isNaN(d) ? extras.created : `criado em ${d.toLocaleDateString('pt-BR')}`;
     }
-    if (extras.title && extras.title !== name) sub = sub ? `${extras.title} · ${sub}` : extras.title;
+    if (extras && extras.title && extras.title !== name) sub = sub ? `${extras.title} · ${sub}` : extras.title;
     document.getElementById('modalAuthorSub').textContent = sub;
 
     // A descrição fica de fora para o painel caber sem rolagem; só a licença aparece
@@ -5353,18 +5424,18 @@ function fillModalExtras(model) {
 
     const pills = document.getElementById('modalAuthorPills');
     const pillHtml = [];
-    if (extras.license) {
+    if (extras && extras.license) {
       const nc = /\bNC\b|non.?commercial|não.?comercial/i.test(extras.license);
       pillHtml.push(`<span class="modal-pill${nc ? ' warn' : ''}" title="${nc ? 'Uso não comercial' : 'Licença'}">${escapeHtml(extras.license)}</span>`);
     }
     // Miniaturas antigas no cache podem ter o JSON do MakerWorld no lugar do texto
-    if (extras.copyright && extras.copyright !== extras.designer && !/^\s*[\[{]/.test(extras.copyright)) {
+    if (extras && extras.copyright && extras.copyright !== extras.designer && !/^\s*[\[{]/.test(extras.copyright)) {
       pillHtml.push(`<span class="modal-pill" title="Direitos autorais">© ${escapeHtml(extras.copyright)}</span>`);
     }
     pills.innerHTML = pillHtml.join('');
     pills.hidden = pillHtml.length === 0;
 
-    const src = extras.source;
+    const src = source;
     const site = src ? (SOURCE_SITES[src.site] || SOURCE_SITES.web) : null;
     show('modalSourceRow', !!site);
     if (site) {
@@ -5377,8 +5448,14 @@ function fillModalExtras(model) {
       link.hidden = !src.url;
       if (src.url) {
         link.href = src.url;
-        link.title = src.search ? `Buscar "${extras.title || ''}" no ${site.name}` : src.url;
-        link.firstChild.textContent = src.search ? 'Buscar no site ' : 'Abrir página ';
+        link.title = src.search ? `Buscar "${extras && extras.title ? extras.title : ''}" no ${site.name}` : src.url;
+        link.firstChild.textContent = src.custom ? 'Abrir link do arquivo ' : src.search ? 'Buscar no site ' : 'Abrir página ';
+      }
+    } else {
+      const link = document.getElementById('modalSourceLink');
+      if (link) {
+        link.removeAttribute('href');
+        link.firstChild.textContent = 'Abrir página ';
       }
     }
   }
@@ -5523,7 +5600,8 @@ async function loadAttachmentUrls(model, items) {
 async function openModalAttachment(model, item) {
   // Os PDFs do MakerOnline ficam num bucket privado (acop-prod-private) que exige login e captcha na página do modelo
   if (item && (item.externalPageUrl || /acop-prod-private\.s3/i.test(item.path || '') || /acop-prod-private\.s3/i.test(item.remoteUrl || ''))) {
-    const pageUrl = item.externalPageUrl || (model && model.extras && model.extras.source && model.extras.source.url) || 'https://www.makeronline.com';
+    const effectiveSource = getEffectiveSource(model);
+    const pageUrl = item.externalPageUrl || (effectiveSource && effectiveSource.url) || 'https://www.makeronline.com';
     showToast(`O MakerOnline exige login no site para baixar "${item.name}". Abrindo a página do modelo (seção Documentation)!`, 'info');
     window.open(pageUrl, '_blank');
     return;

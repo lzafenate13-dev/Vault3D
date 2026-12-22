@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.4',
+    date: '2026-12-22',
+    title: 'Link direto do arquivo',
+    items: [
+      { icon: 'link', title: 'Link no botão Editar', text: 'O modal de edição do card agora tem um campo para colar o endereço da página do modelo (3MF, STL e SVG).' },
+      { icon: 'external', title: 'Abrir direto, sem pesquisa', text: 'Com o link salvo, o botão da tela de detalhes abre a página exata em vez de pesquisar no MakerWorld.' },
+      { icon: 'star', title: 'Salvo de verdade', text: 'O link acompanha o arquivo mesmo depois de Atualizar lista, renomear ou mover de pasta, usando o mesmo padrão dos favoritos.' }
+    ]
+  },
+  {
     version: '1.7.3',
     date: '2026-12-22',
     title: 'Em Alta mais completo',
