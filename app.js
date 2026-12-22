@@ -6108,11 +6108,25 @@ async function loadModelIntoModal(model, plateId = null) {
     geometry.computeBoundingBox();
     const yOffset = (geometry.boundingBox.max.y - geometry.boundingBox.min.y) / 2;
 
+    const hasVertexColors = !!(geometry.getAttribute && geometry.getAttribute('color'));
+    let baseColor = 0x1fb6cc;
+    if (!hasVertexColors && model.type === '3mf') {
+      const plateColor = (state.activePlate && state.activePlate.colors && state.activePlate.colors[0])
+        || (model.plates && (model.plates.find(p => p.id === currentPlate) || {}).colors?.[0])
+        || (model.extras && model.extras.filaments && model.extras.filaments[0] && model.extras.filaments[0].color)
+        || (model.slicerData && model.slicerData.filamentColor)
+        || null;
+      if (plateColor) {
+        const parsed = parseInt(String(plateColor).replace('#', '').slice(0, 6), 16);
+        if (!Number.isNaN(parsed)) baseColor = parsed;
+      }
+    }
     const material = new THREE.MeshStandardMaterial({
-      color: 0x1fb6cc,
+      color: hasVertexColors ? 0xffffff : baseColor,
       roughness: 0.35,
       metalness: 0.15,
-      wireframe: state.isWireframe
+      wireframe: state.isWireframe,
+      vertexColors: hasVertexColors
     });
 
     state.modalMesh = new THREE.Mesh(geometry, material);
