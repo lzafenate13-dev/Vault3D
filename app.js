@@ -787,6 +787,7 @@ function setNavSection(section) {
 
   if (trendingContainer) trendingContainer.style.display = 'none';
   if (trendingRangeGroup) trendingRangeGroup.style.display = 'none';
+  if (trendingSourceGroup) trendingSourceGroup.style.display = 'none';
   if (btnRefreshTrending) btnRefreshTrending.style.display = 'none';
   if (trendingUpdatedLabel) trendingUpdatedLabel.style.display = 'none';
   if (shellSubtitle) {
