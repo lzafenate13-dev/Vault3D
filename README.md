@@ -51,7 +51,18 @@ O `.vercelignore` deixa os arquivos do app fora do site. Um arquivo novo do app 
 
 ## 📦 Versões
 
-Um tag `vX.Y.Z` na `main` dispara o workflow **Build & Release Desktop App**, que gera o instalador `Vault3D-Setup-X.Y.Z.exe` e o `latest.yml` usados pela atualização automática.
+As atualizações automáticas buscam as releases de **https://github.com/lzafenate13-dev/Vault3D/releases** (`latest.yml` + `Vault3D-Setup-X.Y.Z.exe`).
+
+Para gerar e publicar uma versão no seu repositório:
+
+```bash
+npm run release                # 1.7.4 -> 1.7.5 (patch)
+npm run release:minor          # 1.7.4 -> 1.8.0
+npm run release:major          # 1.7.4 -> 2.0.0
+node scripts/release.mjs 1.8.0 --title "Novo recurso" --notes "O que mudou"
+```
+
+O script atualiza `package.json`, `index.html` e `changelog.js`, roda `npm test`, cria o commit e a tag `vX.Y.Z` e envia para `origin` (`lzafenate13-dev/Vault3D`). A tag dispara o workflow **Build & Release Desktop App**, que compila o instalador e publica a release. Use `--dry-run` para simular, `--no-push` para gerar só localmente ou `--publish-local` (com `GH_TOKEN`) para compilar e publicar direto da sua máquina.
 
 ---
 

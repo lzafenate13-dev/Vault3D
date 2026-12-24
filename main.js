@@ -36,6 +36,15 @@ if (!testMode) {
 }
 
 // Configurações do Auto-Updater
+// Fonte das atualizações: releases de https://github.com/lzafenate13-dev/Vault3D/releases
+// (o provider "github" consulta a API /repos/lzafenate13-dev/Vault3D/releases/latest
+// e baixa o instalador e o latest.yml publicados nessa release).
+autoUpdater.setFeedURL({
+  provider: 'github',
+  owner: 'lzafenate13-dev',
+  repo: 'Vault3D',
+  releaseType: 'release'
+});
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
 autoUpdater.allowPrerelease = false;

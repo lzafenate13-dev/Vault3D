@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues (`pvbsiqueira/Vault3D`). Use the `gh` CLI for all operations.
+Issues and specs for this repo live as GitHub issues (`lzafenate13-dev/Vault3D`). Use the `gh` CLI for all operations.
 
 ## Conventions
 

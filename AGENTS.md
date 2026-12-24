@@ -15,7 +15,7 @@
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues (pvbsiqueira/Vault3D) via the gh CLI. See `docs/agents/issue-tracker.md`.
+Issues are tracked in GitHub Issues (lzafenate13-dev/Vault3D) via the gh CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

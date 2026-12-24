@@ -253,7 +253,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   // ---------- Download + link de login ----------
-  fetch('https://api.github.com/repos/pvbsiqueira/Vault3D/releases/latest')
+  fetch('https://api.github.com/repos/lzafenate13-dev/Vault3D/releases/latest')
     .then(function (res) { return res.json(); })
     .then(function (data) {
       if (!data) return;
