@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.6',
+    date: '2026-12-24',
+    title: 'Atualização',
+    items: [
+      { icon: 'star', title: 'Atualização', text: 'Atualização para a versão 1.7.6.' }
+    ]
+  },
+  {
     version: '1.7.5',
     date: '2026-12-24',
     title: 'Cores originais e capas das mesas',
