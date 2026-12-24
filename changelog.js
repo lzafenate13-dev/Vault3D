@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.5',
+    date: '2026-12-24',
+    title: 'Cores originais e capas das mesas',
+    items: [
+      { icon: 'star', title: 'Cores originais e capas das mesas', text: 'O visualizador 3D mostra as cores originais dos filamentos e a pintura feita no fatiador; ao editar o modelo, você também pode escolher qualquer Foto da mesa como nova Foto de capa.' }
+    ]
+  },
+  {
     version: '1.7.4',
     date: '2026-12-22',
     title: 'Link direto do arquivo',
