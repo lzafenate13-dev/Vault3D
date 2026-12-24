@@ -2652,7 +2652,7 @@ async function openEditCardModal(item) {
   if (titleEl) titleEl.textContent = 'Editar arquivo';
   if (subEl) {
     subEl.textContent = item.type === '3mf'
-      ? 'Altere o nome, o link da página ou escolha entre as fotos internas do 3MF e do computador'
+      ? 'Altere o nome, o link da página ou escolha entre as fotos das mesas, as fotos internas do 3MF e do computador'
       : `Altere o nome, o link da página ou escolha uma foto personalizada para este ${item.type.toUpperCase()}`;
   }
   if (nameLabel) nameLabel.textContent = 'Nome do arquivo';

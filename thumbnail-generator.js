@@ -789,6 +789,16 @@ export async function readSliceInfoPlates(zip) {
   return result;
 }
 
+/** Busca um arquivo no 3MF aceitando '/' ou '\\' como separador (zip de Windows) */
+function findZipFile(zip, rawPath) {
+  const direct = zip.file(rawPath);
+  if (direct) return direct;
+  const sep = '[\\\\/]';
+  const re = new RegExp(`(^|${sep})${rawPath.split('/').map(escapeRegex).join(sep)}$`, 'i');
+  const found = zip.file(re);
+  return found && found[0];
+}
+
 /**
  * Extrai todas as mesas de impressão (plates) contidas no arquivo 3MF
  */
@@ -838,21 +848,10 @@ export async function extract3MFPlates(zip) {
     let imageUrl = null;
 
     // 1. Imagem da mesa de impressão com múltiplas tentativas de nome
-    let imgFile = zip.file(`Metadata/plate_${index}.png`) ||
-                  zip.file(new RegExp(`(^|[\\\/])Metadata[\\\/]plate_${index}\\.png$`, 'i'))?.[0];
-
-    if (!imgFile) {
-      imgFile = zip.file(`Metadata/top_${index}.png`) ||
-                zip.file(new RegExp(`(^|[\\\/])Metadata[\\\/]top_${index}\\.png$`, 'i'))?.[0];
-    }
-    if (!imgFile) {
-      imgFile = zip.file(`Metadata/pick_${index}.png`) ||
-                zip.file(new RegExp(`(^|[\\\/])Metadata[\\\/]pick_${index}\\.png$`, 'i'))?.[0];
-    }
-    if (!imgFile) {
-      imgFile = zip.file(`Metadata/plate_no_light_${index}.png`) ||
-                zip.file(new RegExp(`(^|[\\\/])Metadata[\\\/]plate_no_light_${index}\\.png$`, 'i'))?.[0];
-    }
+    let imgFile = findZipFile(zip, `Metadata/plate_${index}.png`)
+               || findZipFile(zip, `Metadata/top_${index}.png`)
+               || findZipFile(zip, `Metadata/pick_${index}.png`)
+               || findZipFile(zip, `Metadata/plate_no_light_${index}.png`);
 
     if (imgFile) {
       try {
@@ -864,8 +863,7 @@ export async function extract3MFPlates(zip) {
     }
 
     // 2. Metadados específicos desta mesa (JSON do Bambu/Orca)
-    const jsonFile = zip.file(`Metadata/plate_${index}.json`) ||
-                     zip.file(new RegExp(`(^|[\\\/])Metadata[\\\/]plate_${index}\\.json$`, 'i'))?.[0];
+    const jsonFile = findZipFile(zip, `Metadata/plate_${index}.json`);
     if (jsonFile) {
       try {
         const text = await jsonFile.async('string');
@@ -1141,7 +1139,7 @@ function escapeRegex(str) {
 /**
  * Extrai todas as opções de foto de capa disponíveis dentro de um arquivo 3MF:
  * - Capa padrão configurada no pacote (_rels / Metadata/thumbnail.png)
- * - Miniaturas de cada mesa de impressão (Metadata/plate_1.png, plate_2.png, ...)
+ * - Fotos das mesas de impressão exibidas na tela de detalhamento (Metadata/plate_1.png, ...)
  * - Fotos do modelo/autor em Auxiliaries/ (Model Pictures, Profile Pictures, etc.)
  * Remove imagens duplicadas byte a byte e ignora máscaras técnicas do fatiador (pick_N, plate_no_light_N).
  */
@@ -1151,6 +1149,12 @@ export async function extract3MFCoverOptions(arrayBuffer, model = null) {
   const seenFingerprints = new Set();
   const seenPaths = new Set();
 
+  const fingerprint = (b64) => `${b64.length}:${b64.slice(0, 64)}:${b64.slice(-64)}`;
+  const fingerprintOfDataUrl = (url) => {
+    const comma = String(url || '').indexOf(',');
+    return comma === -1 ? String(url || '') : fingerprint(url.slice(comma + 1));
+  };
+
   const entryToData = async (entry) => {
     if (!entry) return null;
     try {
@@ -1158,10 +1162,9 @@ export async function extract3MFCoverOptions(arrayBuffer, model = null) {
       if (!b64 || b64.length < 32) return null;
       const ext = (entry.name.split('.').pop() || '').toLowerCase();
       const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
-      const fp = `${b64.length}:${b64.slice(0, 64)}:${b64.slice(-64)}`;
       return {
         imageUrl: `data:${mime};base64,${b64}`,
-        fp,
+        fp: fingerprint(b64),
         normPath: entry.name.replace(/\\/g, '/')
       };
     } catch (_) {
@@ -1188,7 +1191,30 @@ export async function extract3MFCoverOptions(arrayBuffer, model = null) {
     }
   }
 
-  // 2. Fotos do autor / anexos (Auxiliaries/ e capas extras em Metadata/, sem as mesas de impressão)
+  // 2. Fotos das mesas de impressão, exatamente como aparecem na tela de detalhamento
+  try {
+    const plates = await extract3MFPlates(zip);
+    for (const plate of plates) {
+      if (options.length >= 24) break;
+      if (!plate || !plate.imageUrl) continue;
+      const fp = fingerprintOfDataUrl(plate.imageUrl);
+      if (seenFingerprints.has(fp)) continue;
+      seenFingerprints.add(fp);
+      options.push({
+        id: `plate:${plate.id}`,
+        kind: 'plate',
+        label: `Mesa ${plate.id}`,
+        sublabel: 'Foto da mesa',
+        title: plate.name || `Foto da mesa ${plate.id}`,
+        dataUrl: plate.imageUrl,
+        imageUrl: plate.imageUrl
+      });
+    }
+  } catch (e) {
+    console.warn('Erro ao ler as fotos das mesas do 3MF:', e);
+  }
+
+  // 3. Fotos do autor / anexos (Auxiliaries/ e capas extras em Metadata/, sem as mesas de impressão)
   const primaryPhotos = [];
   const fallbackThumbPhotos = [];
 
@@ -1263,7 +1289,7 @@ export async function extract3MFCoverOptions(arrayBuffer, model = null) {
     });
   }
 
-  // 3. Fotos remotas do autor (MakerOnline) quando não há Auxiliaries embutidos no 3MF
+  // 4. Fotos remotas do autor (MakerOnline) quando não há Auxiliaries embutidos no 3MF
   if (model && model.extras && Array.isArray(model.extras.attachments)) {
     for (const att of model.extras.attachments) {
       if (options.length >= 24) break;
