@@ -7,7 +7,7 @@ import JSZip from './vendor/jszip.js';
 import { parseSTL } from './stl-parser.js';
 import { initAuth, getAuthenticatedUser, isTestMode } from './auth.js';
 import { startUsageTracking } from './usage-tracker.js';
-import { openFoldersDB, getModelCacheKey, getCachedThumbnail, saveCachedThumbnail, clearThumbnailCache, pruneThumbnailCache, renameFolderInThumbnailCache, saveFolderToDB, removeFolderFromDB, getAllFoldersFromDB } from './library-db.js';
+import { openFoldersDB, getModelCacheKey, getCachedThumbnail, saveCachedThumbnail, clearThumbnailCache, pruneThumbnailCache, renameFolderInThumbnailCache, renameThumbnailCacheKey, saveFolderToDB, removeFolderFromDB, getAllFoldersFromDB } from './library-db.js';
 import { loadFavorites, saveFavorites, applyFavorites, addFileFavorite, removeFileFavorite, renameFolderFavorites, favoriteKeyOf } from './favorites.js';
 import { getModelLink, setModelLink, applyModelLinks, renameFolderModelLinks, retargetModelLink, removeModelLinksForModels, isValidModelLink } from './custom-links.js';
 import { initWhatsNew } from './whats-new.js';
@@ -19,15 +19,37 @@ import { initSlicerPicker, slicerSplitHtml, openSlicerMenu, getDefaultSlicerName
 const MODEL_TYPES = ['stl', '3mf', 'svg'];
 const isModelExt = (ext) => MODEL_TYPES.includes(ext);
 
+// Chaves de preferências locais que sobrevivem ao fechar o app
+const FORMAT_FILTER_STORAGE_KEY = 'vault3d_format_filter';
+const ACTIVE_CATEGORY_STORAGE_KEY = 'vault3d_active_category';
+const COLLAPSED_CATEGORIES_STORAGE_KEY = 'vault3d_collapsed_categories';
+
+const readStoredJson = (key, fallback) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+};
+
 // Estado global da aplicação
 const state = {
   models: [],
   folders: [], // Pastas conectadas: { id, name, count }
+  folderDirs: {}, // Categorias (subpastas no disco) por folderId: array de caminhos relativos
   missingFolders: [], // Pastas salvas que não foram achadas no disco: { id, name, diskPath }
   activeFolderId: null, // ID da pasta conectada ativa para filtro ou null (todas)
   activeSubfolderPath: null, // Caminho relativo da subpasta ativa ou null (toda a pasta)
-  collapsedFolders: new Set(), // Set com chaves de pastas/subpastas recolhidas
-  activeFilter: 'all', // 'all', 'stl', '3mf', 'svg', 'duplicates'
+  collapsedFolders: new Set(readStoredJson(COLLAPSED_CATEGORIES_STORAGE_KEY, [])), // Chaves de categorias recolhidas
+  activeFilter: (function() {
+    try {
+      const saved = localStorage.getItem(FORMAT_FILTER_STORAGE_KEY);
+      return ['all', 'stl', '3mf', 'svg'].includes(saved) ? saved : 'all';
+    } catch (_) {
+      return 'all';
+    }
+  })(), // 'all', 'stl', '3mf', 'svg'
   activeSection: 'all', // 'all', 'favorites', 'duplicates', 'trending', 'filaments', 'calculator', 'settings'
   searchQuery: '',
   modalScene: null,
@@ -107,6 +129,7 @@ const sidebarFoldersCountBadge = document.getElementById('sidebarFoldersCountBad
 const sidebarFoldersEmpty = document.getElementById('sidebarFoldersEmpty');
 const sidebarAllFoldersWrap = document.getElementById('sidebarAllFoldersWrap');
 const btnShowAllFolders = document.getElementById('btnShowAllFolders');
+const btnNewCategory = document.getElementById('btnNewCategory');
 const allFoldersBadge = document.getElementById('allFoldersBadge');
 const fileCountBadge = document.getElementById('fileCountBadge');
 const sidebarStlCountBadge = document.getElementById('sidebarStlCountBadge');
@@ -393,6 +416,9 @@ function init() {
     });
   }
 
+  // Criar/renomear/remover categorias (subpastas no disco)
+  setupCategoryFeature();
+
   // Busca e Filtros
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
@@ -409,13 +435,10 @@ function init() {
 
   filterBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-      filterBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      state.activeFilter = btn.dataset.filter || 'all';
-      state.currentPage = 1;
-      renderGallery();
+      setFormatFilter(btn.dataset.filter || 'all');
     });
   });
+  syncFormatFilterUI();
 
   // Controles de Tamanho de Página (50, 100, 150)
   [topPageSizeButtons, bottomPageSizeButtons].forEach(container => {
@@ -721,6 +744,7 @@ function setNavSection(section) {
   [navAllModels, navFavorites, navTrending, navDuplicates, navBackups, navFilaments, navCalculator, navSettings].forEach(btn => {
     if (btn) btn.classList.toggle('active', btn.dataset.section === section);
   });
+  updateCategoryHeaderLabel();
 
   // Páginas Configurações, Filamentos e Calculadora: escondem a biblioteca
   const isSettings = section === 'settings';
@@ -875,7 +899,7 @@ async function connectFolder(folderPath) {
   }
   state.folderDiskPaths[scan.folderName] = scan.folderPath;
   saveFolderDiskPaths();
-  await addFilesToLibrary(toLibraryFiles(scan), scan.folderName);
+  await addFilesToLibrary(toLibraryFiles(scan), scan.folderName, { dirs: scan.dirs || [] });
   showToast(`Pasta "${scan.folderName}" adicionada com ${scan.files.length} modelo(s)!`, 'success');
   return true;
 }
@@ -1002,6 +1026,28 @@ function setSortOrder(newOrder) {
 }
 
 /**
+ * Altera o filtro de formato (Todos, STL, 3MF, SVG) e guarda a escolha para a próxima abertura
+ */
+function setFormatFilter(filter) {
+  const valid = ['all', 'stl', '3mf', 'svg'];
+  if (!valid.includes(filter)) return;
+  state.activeFilter = filter;
+  state.currentPage = 1;
+  try {
+    localStorage.setItem(FORMAT_FILTER_STORAGE_KEY, filter);
+  } catch (_) {}
+  syncFormatFilterUI();
+  renderGallery();
+}
+
+/** Aplica o destaque do filtro de formato salvo ao abrir o app */
+function syncFormatFilterUI() {
+  filterBtns.forEach(btn => {
+    btn.classList.toggle('active', (btn.dataset.filter || 'all') === state.activeFilter);
+  });
+}
+
+/**
  * Ordena a lista de modelos de acordo com o critério ativo no state.sortOrder
  */
 function sortModels(items, sortOrder = state.sortOrder) {
@@ -1050,6 +1096,57 @@ function saveFolderDiskPaths() {
   } catch (e) {
     console.warn('Erro ao salvar caminhos de pasta no localStorage:', e);
   }
+}
+
+/** Guarda a categoria (pasta/subpasta) ativa para reabrir exatamente onde o usuário estava */
+function saveActiveCategory() {
+  try {
+    if (!state.activeFolderId) {
+      localStorage.removeItem(ACTIVE_CATEGORY_STORAGE_KEY);
+      return;
+    }
+    const folder = state.folders.find(f => f.id === state.activeFolderId);
+    localStorage.setItem(ACTIVE_CATEGORY_STORAGE_KEY, JSON.stringify({
+      folderId: state.activeFolderId,
+      folderName: folder ? folder.name : null,
+      subfolderPath: state.activeSubfolderPath || null
+    }));
+  } catch (_) {}
+}
+
+/** Guarda quais categorias estavam recolhidas na barra lateral */
+function saveCollapsedFolders() {
+  try {
+    localStorage.setItem(COLLAPSED_CATEGORIES_STORAGE_KEY, JSON.stringify(Array.from(state.collapsedFolders)));
+  } catch (_) {}
+}
+
+/** Nome amigável da categoria ativa, para o cabeçalho da página */
+function getActiveCategoryLabel() {
+  if (!state.activeFolderId || !['all', 'favorites', 'duplicates', 'backups'].includes(state.activeSection)) return '';
+  const folder = state.folders.find(f => f.id === state.activeFolderId);
+  if (!folder) return '';
+  return state.activeSubfolderPath ? `${folder.name} / ${state.activeSubfolderPath}` : folder.name;
+}
+
+function updateCategoryHeaderLabel() {
+  window.dispatchEvent(new CustomEvent('vault3d:category-label', { detail: getActiveCategoryLabel() }));
+}
+
+/** Restaura a categoria ativa depois que as Pastas conectadas voltam do IndexedDB */
+function restoreActiveCategory() {
+  const saved = readStoredJson(ACTIVE_CATEGORY_STORAGE_KEY, null);
+  if (!saved || !saved.folderId) return;
+  const folder = state.folders.find(f => f.id === saved.folderId)
+    || state.folders.find(f => isSameFolderName(f.name, saved.folderName));
+  if (!folder) return;
+  const subPath = saved.subfolderPath || null;
+  if (subPath) {
+    const known = (state.folderDirs[folder.id] || []);
+    const fromModels = extractFolderTree(folder, state.models).some(s => s.path === subPath);
+    if (!known.includes(subPath) && !fromModels) return;
+  }
+  selectFolder(folder.id, subPath);
 }
 
 /**
@@ -1442,6 +1539,7 @@ async function restoreSavedFolders() {
     const missing = [];
     let restored = 0;
     for (const saved of await getAllFoldersFromDB()) {
+      if (Array.isArray(saved.dirs)) state.folderDirs[saved.id] = saved.dirs;
       if (hasConnectedFolder(saved.name)) continue;
       // Os antigos Modelos de Exemplo não são uma pasta do disco: o registro sai
       if (saved.isSample) {
@@ -1454,6 +1552,8 @@ async function restoreSavedFolders() {
     }
     state.missingFolders = missing;
     renderFolderChips();
+    restoreActiveCategory();
+    updateCategoryHeaderLabel();
 
     if (restored > 0) {
       showToast(`Biblioteca restaurada com ${state.folders.length} pasta(s) salva(s)! 📂`, 'success');
@@ -1484,7 +1584,8 @@ async function restoreFolder(saved) {
     saveFolderDiskPaths();
     await addFilesToLibrary(toLibraryFiles(scan), saved.name, {
       folderId: saved.id,
-      persist: saved.diskPath !== scan.folderPath
+      dirs: scan.dirs || saved.dirs || [],
+      persist: saved.diskPath !== scan.folderPath || Array.isArray(saved.dirs)
     });
     return true;
   } catch (err) {
@@ -1525,7 +1626,7 @@ async function locateMissingFolder(missing) {
   state.missingFolders = state.missingFolders.filter(f => f.id !== missing.id);
   state.folderDiskPaths[scan.folderName] = scan.folderPath;
   saveFolderDiskPaths();
-  await addFilesToLibrary(toLibraryFiles(scan), scan.folderName, { folderId: missing.id });
+  await addFilesToLibrary(toLibraryFiles(scan), scan.folderName, { folderId: missing.id, dirs: scan.dirs || [] });
   showToast(`Pasta "${scan.folderName}" localizada! 📂`, 'success');
 }
 
@@ -1540,7 +1641,7 @@ async function removeMissingFolder(missing) {
 /**
  * Adiciona uma pasta e seus arquivos 3D à biblioteca existente (suporte a múltiplas pastas)
  */
-async function addFilesToLibrary(files, folderName, { persist = true, folderId: existingFolderId = null } = {}) {
+async function addFilesToLibrary(files, folderName, { persist = true, folderId: existingFolderId = null, dirs = [] } = {}) {
   const folderId = existingFolderId || ('folder-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5));
   const savedFavs = loadFavorites();
 
@@ -1583,12 +1684,13 @@ async function addFilesToLibrary(files, folderName, { persist = true, folderId: 
     state.folders.splice(existingFolderIndex, 1);
   }
 
-  // Registrar a pasta no estado
+  // Registrar a pasta e suas categorias (subpastas) no estado
   state.folders.push({
     id: folderId,
     name: folderName,
     count: newModels.length
   });
+  state.folderDirs[folderId] = Array.from(new Set(dirs.map(d => String(d).replace(/\\/g, '/')))).sort();
   state.missingFolders = state.missingFolders.filter(f => !isSameFolderName(f.name, folderName));
 
   if (persist) {
@@ -1596,7 +1698,8 @@ async function addFilesToLibrary(files, folderName, { persist = true, folderId: 
       id: folderId,
       name: folderName,
       count: newModels.length,
-      diskPath: state.folderDiskPaths[folderName] || null
+      diskPath: state.folderDiskPaths[folderName] || null,
+      dirs: state.folderDirs[folderId]
     });
   }
 
@@ -1685,6 +1788,7 @@ async function refreshConnectedFolders() {
       const rootPath = scan.folderPath;
       state.folderDiskPaths[folder.name] = rootPath;
       saveFolderDiskPaths();
+      state.folderDirs[folder.id] = Array.from(new Set((scan.dirs || []).map(d => String(d).replace(/\\/g, '/')))).sort();
       const scannedFiles = toLibraryFiles(scan);
 
       const existingModels = state.models.filter(m => m.folderId === folder.id);
@@ -1770,7 +1874,8 @@ async function refreshConnectedFolders() {
         id: folder.id,
         name: folder.name,
         count: folder.count,
-        diskPath: rootPath
+        diskPath: rootPath,
+        dirs: state.folderDirs[folder.id]
       });
     }
 
@@ -1840,14 +1945,17 @@ async function removeFolder(folderId) {
     }
   });
 
-  // Remover pasta e modelos do estado
+  // Remover pasta, categorias e modelos do estado
   state.folders.splice(folderIndex, 1);
+  delete state.folderDirs[folderId];
   state.models = state.models.filter(m => m.folderId !== folderId);
 
   // Se a pasta ativa ou suas subpastas pertenciam a essa pasta, resetar filtro
   if (state.activeFolderId === folderId) {
     state.activeFolderId = null;
     state.activeSubfolderPath = null;
+    saveActiveCategory();
+    updateCategoryHeaderLabel();
   }
   // Limpar chaves dessa pasta das pastas recolhidas
   for (const key of Array.from(state.collapsedFolders)) {
@@ -1855,6 +1963,7 @@ async function removeFolder(folderId) {
       state.collapsedFolders.delete(key);
     }
   }
+  saveCollapsedFolders();
 
   // Remover do IndexedDB
   await removeFolderFromDB(folderId);
@@ -1870,7 +1979,10 @@ async function removeFolder(folderId) {
   if (state.folders.length === 0) {
     state.activeFolderId = null;
     state.activeSubfolderPath = null;
+    saveActiveCategory();
     state.collapsedFolders.clear();
+    saveCollapsedFolders();
+    updateCategoryHeaderLabel();
     dropZone.style.display = 'block';
     galleryContainer.style.display = 'none';
     if (topPageSizeWrap) topPageSizeWrap.style.display = 'none';
@@ -1910,6 +2022,20 @@ function getModelRelativePath(model, folderName) {
 function extractFolderTree(folder, models) {
   const folderModels = models.filter(m => m.folderId === folder.id);
   const subfolderMap = new Map(); // path -> { path, name, level, parentPath, count }
+
+  // Categorias vazias também aparecem na árvore (foram criadas no disco e ainda não têm modelos)
+  for (const rawPath of (state.folderDirs[folder.id] || [])) {
+    const parts = String(rawPath).replace(/\\/g, '/').split('/').filter(Boolean);
+    let currentPath = '';
+    let parentPath = null;
+    parts.forEach((seg, i) => {
+      currentPath = currentPath ? `${currentPath}/${seg}` : seg;
+      if (!subfolderMap.has(currentPath)) {
+        subfolderMap.set(currentPath, { path: currentPath, name: seg, level: i + 1, parentPath, count: 0 });
+      }
+      parentPath = currentPath;
+    });
+  }
 
   folderModels.forEach(m => {
     const relPath = getModelRelativePath(m, folder.name);
@@ -1967,7 +2093,9 @@ function selectFolder(folderId, subfolderPath = null) {
   state.activeFolderId = folderId;
   state.activeSubfolderPath = subfolderPath;
   state.currentPage = 1;
+  saveActiveCategory();
   updateFolderSelectionUI();
+  updateCategoryHeaderLabel();
   updateStatsBadge();
   if (isOffLibrarySection()) {
     setNavSection('all');
@@ -1983,7 +2111,9 @@ function resetFolderFilter() {
   state.activeFolderId = null;
   state.activeSubfolderPath = null;
   state.currentPage = 1;
+  saveActiveCategory();
   updateFolderSelectionUI();
+  updateCategoryHeaderLabel();
   updateStatsBadge();
   if (isOffLibrarySection()) {
     setNavSection('all');
@@ -2084,6 +2214,7 @@ function renderFolderChips() {
           } else {
             state.collapsedFolders.add(folder.id);
           }
+          saveCollapsedFolders();
           renderFolderChips();
         });
       }
@@ -2149,8 +2280,29 @@ function renderFolderChips() {
             <span class="folder-item-icon">📁</span>
             <span class="sidebar-folder-name">${escapeHtml(sub.name)}</span>
           </div>
-          <span class="sidebar-folder-count">(${sub.count})</span>
+          <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+            <span class="sidebar-folder-count">(${sub.count})</span>
+            <button class="btn-category-action is-rename" type="button" title="Renomear categoria '${escapeHtml(sub.name)}'" aria-label="Renomear categoria">✎</button>
+            ${sub.count === 0 && !subfolders.some(s => s.parentPath === sub.path)
+              ? `<button class="btn-category-action is-remove" type="button" title="Remover categoria vazia '${escapeHtml(sub.name)}'" aria-label="Remover categoria">&times;</button>`
+              : ''}
+          </div>
         `;
+
+        const btnRenameCategory = subItem.querySelector('.btn-category-action.is-rename');
+        if (btnRenameCategory) {
+          btnRenameCategory.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openCategoryModal({ mode: 'rename', folderId: folder.id, subPath: sub.path, currentName: sub.name });
+          });
+        }
+        const btnRemoveCategory = subItem.querySelector('.btn-category-action.is-remove');
+        if (btnRemoveCategory) {
+          btnRemoveCategory.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeCategory(folder.id, sub.path);
+          });
+        }
 
         if (hasSubChildren) {
           const btnSubToggle = subItem.querySelector('.btn-folder-toggle');
@@ -2162,6 +2314,7 @@ function renderFolderChips() {
               } else {
                 state.collapsedFolders.add(subKey);
               }
+              saveCollapsedFolders();
               renderFolderChips();
             });
           }
@@ -2236,7 +2389,7 @@ function updateStatsBadge() {
       const scopeName = state.activeSubfolderPath
         ? state.activeSubfolderPath.split('/').pop()
         : (activeFolder ? activeFolder.name : 'Pasta');
-      statsScopeLabel.textContent = `Pasta: ${scopeName}`;
+      statsScopeLabel.textContent = `Categoria: ${scopeName}`;
       statsScopeLabel.title = state.activeSubfolderPath
         ? `${activeFolder ? activeFolder.name + '/' : ''}${state.activeSubfolderPath}`
         : scopeName;
@@ -2275,6 +2428,9 @@ function updateStatsBadge() {
   }
   if (btnRefreshFolders) {
     btnRefreshFolders.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
+  }
+  if (btnNewCategory) {
+    btnNewCategory.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
   }
 }
 
@@ -3212,6 +3368,280 @@ function setupTrashFeature() {
 }
 
 // ==========================================
+// Categorias: pastas/subpastas no disco usadas para organizar a Biblioteca
+// ==========================================
+
+let categoryModalState = null; // { mode: 'create'|'rename', folderId, subPath, currentName }
+
+/** Todas as pastas e categorias existentes no disco, para o seletor de "Dentro de" */
+function getCategoryParentOptions() {
+  const options = [];
+  state.folders.forEach(folder => {
+    if (!getFolderRootPath(folder)) return;
+    options.push({ key: `${folder.id}::`, folderId: folder.id, subPath: '', label: folder.name });
+    extractFolderTree(folder, state.models).forEach(sub => {
+      options.push({ key: `${folder.id}::${sub.path}`, folderId: folder.id, subPath: sub.path, label: `${folder.name}/${sub.path}` });
+    });
+  });
+  return options;
+}
+
+/** Mesma validação de file-guards.js, aplicada antes de habilitar o botão */
+function getCategoryModalName() {
+  const input = document.getElementById('categoryNameInput');
+  const name = input ? input.value.trim() : '';
+  if (!name || name.length > 80) return '';
+  if (/[\\/:*?"<>|\0]/.test(name) || /^[.]/.test(name) || /[. ]$/.test(name)) return '';
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)) return '';
+  return name;
+}
+
+function validateCategoryModal() {
+  const name = getCategoryModalName();
+  const confirmBtn = document.getElementById('btnConfirmCategory');
+  const errorEl = document.getElementById('categoryModalError');
+  const input = document.getElementById('categoryNameInput');
+  const invalid = input && input.value.trim() && !name;
+  if (errorEl) {
+    errorEl.textContent = invalid
+      ? 'Use até 80 caracteres, sem começar com ponto nem conter \\ / : * ? " < > |'
+      : '';
+  }
+  if (confirmBtn) confirmBtn.disabled = !name;
+}
+
+function setupCategoryFeature() {
+  if (btnNewCategory) {
+    btnNewCategory.addEventListener('click', () => openCategoryModal());
+  }
+  const modal = document.getElementById('categoryModal');
+  if (!modal) return;
+  const close = () => closeCategoryModal();
+  document.getElementById('categoryModalBackdrop')?.addEventListener('click', close);
+  document.getElementById('btnCancelCategory')?.addEventListener('click', close);
+  document.getElementById('btnConfirmCategory')?.addEventListener('click', confirmCategoryModal);
+  document.getElementById('categoryNameInput')?.addEventListener('input', validateCategoryModal);
+  document.getElementById('categoryNameInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      confirmCategoryModal();
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.style.display === 'flex') close();
+  });
+}
+
+function openCategoryModal(opts = {}) {
+  const modal = document.getElementById('categoryModal');
+  if (!modal || state.folders.length === 0) return;
+  const mode = opts.mode === 'rename' ? 'rename' : 'create';
+  const folderId = opts.folderId || (state.activeFolderId && getFolderRootPath(state.folders.find(f => f.id === state.activeFolderId)) ? state.activeFolderId : state.folders[0].id);
+  const folder = state.folders.find(f => f.id === folderId);
+  if (!folder || !getFolderRootPath(folder)) return;
+  const subPath = opts.subPath !== undefined
+    ? opts.subPath
+    : (state.activeFolderId === folderId ? (state.activeSubfolderPath || '') : '');
+
+  categoryModalState = { mode, folderId, subPath, currentName: opts.currentName || null };
+
+  const titleEl = document.getElementById('categoryModalTitle');
+  const subEl = document.getElementById('categoryModalSub');
+  const parentField = document.getElementById('categoryParentField');
+  const parentSelect = document.getElementById('categoryParentSelect');
+  const nameInput = document.getElementById('categoryNameInput');
+  const errorEl = document.getElementById('categoryModalError');
+  const confirmBtn = document.getElementById('btnConfirmCategory');
+
+  if (titleEl) titleEl.textContent = mode === 'rename' ? 'Renomear categoria' : 'Nova categoria';
+  if (subEl) subEl.textContent = mode === 'rename'
+    ? 'Renomeia a subpasta no disco; os modelos dentro dela acompanham a mudança.'
+    : 'Cria uma subpasta no disco para organizar seus modelos como categoria.';
+  if (parentField) parentField.style.display = mode === 'rename' ? 'none' : '';
+  if (parentSelect && mode === 'create') {
+    parentSelect.innerHTML = '';
+    getCategoryParentOptions().forEach(opt => {
+      const el = document.createElement('option');
+      el.value = opt.key;
+      el.textContent = opt.label;
+      parentSelect.appendChild(el);
+    });
+    parentSelect.value = `${folderId}::${subPath}`;
+  }
+  if (nameInput) nameInput.value = mode === 'rename' ? (opts.currentName || '') : '';
+  if (errorEl) errorEl.textContent = '';
+  if (confirmBtn) confirmBtn.textContent = mode === 'rename' ? 'Salvar nome' : 'Criar categoria';
+  validateCategoryModal();
+  modal.style.display = 'flex';
+  setTimeout(() => nameInput?.focus(), 30);
+}
+
+function closeCategoryModal() {
+  const modal = document.getElementById('categoryModal');
+  if (modal) modal.style.display = 'none';
+  categoryModalState = null;
+}
+
+async function persistFolderDirs(folder) {
+  state.folderDirs[folder.id] = Array.from(new Set(state.folderDirs[folder.id] || [])).sort();
+  await saveFolderToDB({
+    id: folder.id,
+    name: folder.name,
+    count: folder.count,
+    diskPath: getFolderRootPath(folder),
+    dirs: state.folderDirs[folder.id]
+  });
+}
+
+/** Abre a árvore até a categoria escolhida ficar visível na barra lateral */
+function expandCategoryPath(folderId, subPath) {
+  state.collapsedFolders.delete(folderId);
+  const parts = String(subPath || '').split('/').filter(Boolean);
+  let current = '';
+  for (const seg of parts) {
+    current = current ? `${current}/${seg}` : seg;
+    state.collapsedFolders.delete(`${folderId}::${current}`);
+  }
+  saveCollapsedFolders();
+}
+
+async function confirmCategoryModal() {
+  if (!categoryModalState) return;
+  const name = getCategoryModalName();
+  if (!name) return;
+  const { mode, folderId, subPath } = categoryModalState;
+  const errorEl = document.getElementById('categoryModalError');
+  const confirmBtn = document.getElementById('btnConfirmCategory');
+  if (confirmBtn) confirmBtn.disabled = true;
+
+  try {
+    if (mode === 'create') {
+      const parentKey = document.getElementById('categoryParentSelect')?.value || `${folderId}::`;
+      const [parentFolderId, parentSubPath = ''] = parentKey.split('::');
+      const parentFolder = state.folders.find(f => f.id === parentFolderId);
+      const parentRoot = getFolderRootPath(parentFolder);
+      if (!parentFolder || !parentRoot) throw new Error('Pasta conectada não encontrada no disco');
+      const newRel = parentSubPath ? `${parentSubPath}/${name}` : name;
+      const res = await window.electronAPI.createCategory(parentRoot, newRel);
+      if (!res.success) throw new Error(res.message || 'Não foi possível criar a categoria');
+      state.folderDirs[parentFolder.id] = [...(state.folderDirs[parentFolder.id] || []), newRel];
+      await persistFolderDirs(parentFolder);
+      expandCategoryPath(parentFolder.id, parentSubPath);
+      closeCategoryModal();
+      renderFolderChips();
+      selectFolder(parentFolder.id, newRel);
+      showToast(`Categoria "${name}" criada!`, 'success');
+    } else {
+      const folder = state.folders.find(f => f.id === folderId);
+      const root = getFolderRootPath(folder);
+      if (!folder || !root) throw new Error('Pasta conectada não encontrada no disco');
+      const parent = subPath.includes('/') ? subPath.substring(0, subPath.lastIndexOf('/')) : '';
+      const newSubPath = parent ? `${parent}/${name}` : name;
+      const res = await window.electronAPI.renameCategory(root, subPath, name);
+      if (!res.success) throw new Error(res.message || 'Não foi possível renomear a categoria');
+      await applyCategoryRename(folder, subPath, newSubPath);
+      closeCategoryModal();
+      showToast(`Categoria renomeada para "${name}".`, 'success');
+    }
+  } catch (err) {
+    if (errorEl) errorEl.textContent = err.message;
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+}
+
+/** Atualiza estado, caminhos dos modelos, cache e filtros após renomear uma categoria no disco */
+async function applyCategoryRename(folder, oldSubPath, newSubPath) {
+  const oldPrefix = oldSubPath.toLowerCase() + '/';
+  const replaceSubPath = (p) => {
+    const norm = String(p || '').replace(/\\/g, '/');
+    if (norm.toLowerCase() === oldSubPath.toLowerCase()) return newSubPath;
+    if (norm.toLowerCase().startsWith(oldPrefix)) return newSubPath + norm.slice(oldSubPath.length);
+    return null;
+  };
+
+  const dirs = (state.folderDirs[folder.id] || []).map(replaceSubPath).filter(Boolean);
+  state.folderDirs[folder.id] = Array.from(new Set(dirs));
+
+  const collapsed = Array.from(state.collapsedFolders).map(key => {
+    if (!key.startsWith(`${folder.id}::`)) return key;
+    const replaced = replaceSubPath(key.slice(folder.id.length + 2));
+    return replaced ? `${folder.id}::${replaced}` : key;
+  });
+  state.collapsedFolders = new Set(collapsed);
+  saveCollapsedFolders();
+
+  if (state.activeFolderId === folder.id) {
+    const nextActive = replaceSubPath(state.activeSubfolderPath || '');
+    if (nextActive) {
+      state.activeSubfolderPath = nextActive;
+      saveActiveCategory();
+    }
+  }
+
+  // Também atualiza a seleção do modal de mover, se estiver aberto
+  if (movePicker && movePicker.selectedKey && movePicker.selectedKey.startsWith(`${folder.id}::`)) {
+    const movedTarget = replaceSubPath(movePicker.selectedKey.slice(folder.id.length + 2));
+    if (movedTarget) movePicker.selectedKey = moveTargetKey(folder.id, movedTarget);
+  }
+  if (movePicker && movePicker.currentKey && movePicker.currentKey.startsWith(`${folder.id}::`)) {
+    const movedCurrent = replaceSubPath(movePicker.currentKey.slice(folder.id.length + 2));
+    if (movedCurrent) movePicker.currentKey = moveTargetKey(folder.id, movedCurrent);
+  }
+
+  const root = getFolderRootPath(folder);
+  for (const model of state.models) {
+    if (model.folderId !== folder.id) continue;
+    const updated = replaceSubPath(getModelRelativePath(model, folder.name));
+    if (!updated) continue;
+    const oldCacheKey = getModelCacheKey(model);
+    const prefix = folder.name + '/';
+    model.path = (model.path || '').replace(/\\/g, '/').toLowerCase().startsWith(prefix.toLowerCase())
+      ? `${folder.name}/${updated}`
+      : updated;
+    if (root) {
+      model.fullDiskPath = joinDiskPath(root, updated);
+      model.fullFolderDirectory = dirOfDiskPath(model.fullDiskPath);
+    }
+    await renameThumbnailCacheKey(oldCacheKey, getModelCacheKey(model));
+  }
+
+  await persistFolderDirs(folder);
+  renderFolderChips();
+  updateCategoryHeaderLabel();
+  renderGallery();
+}
+
+/** Remove uma categoria vazia do disco (nunca apaga modelos) */
+async function removeCategory(folderId, subPath) {
+  const folder = state.folders.find(f => f.id === folderId);
+  const root = getFolderRootPath(folder);
+  if (!folder || !root) return;
+  const res = await window.electronAPI.removeCategory(root, subPath);
+  if (!res.success) {
+    showToast(res.message || 'Não foi possível remover a categoria.', 'warning');
+    return;
+  }
+  state.folderDirs[folder.id] = (state.folderDirs[folder.id] || []).filter(d => {
+    const norm = d.replace(/\\/g, '/').toLowerCase();
+    return norm !== subPath.toLowerCase() && !norm.startsWith(subPath.toLowerCase() + '/');
+  });
+  for (const key of Array.from(state.collapsedFolders)) {
+    if (key === `${folder.id}::${subPath}` || key.startsWith(`${folder.id}::${subPath}/`)) {
+      state.collapsedFolders.delete(key);
+    }
+  }
+  saveCollapsedFolders();
+  if (state.activeFolderId === folderId && (state.activeSubfolderPath || '').toLowerCase() === subPath.toLowerCase()) {
+    state.activeSubfolderPath = null;
+    saveActiveCategory();
+    updateCategoryHeaderLabel();
+  }
+  await persistFolderDirs(folder);
+  renderFolderChips();
+  renderGallery();
+  showToast(`Categoria "${subPath.split('/').pop()}" removida.`, 'success');
+}
+
 // Mover arquivos entre as pastas conectadas
 // ==========================================
 

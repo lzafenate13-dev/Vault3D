@@ -120,11 +120,14 @@ export async function saveFolderToDB(folderData) {
           store.delete(item.id);
         }
       }
+      const existing = all.find(item => item.id === folderData.id);
       store.put({
+        ...(existing || {}),
         id: folderData.id,
         name: folderData.name,
         count: folderData.count || 0,
-        diskPath: folderData.diskPath || null,
+        diskPath: folderData.diskPath || existing?.diskPath || null,
+        dirs: Array.isArray(folderData.dirs) ? folderData.dirs : (Array.isArray(existing?.dirs) ? existing.dirs : []),
         savedAt: Date.now()
       });
     };
@@ -209,6 +212,33 @@ export async function renameFolderInThumbnailCache(oldName, newName) {
     });
   } catch (err) {
     console.warn('Erro ao renomear a pasta no cache de miniaturas:', err);
+    return false;
+  }
+}
+
+/**
+ * Uma categoria foi renomeada no disco: transfere miniaturas e capas dos modelos afetados
+ * para a nova chave de cache, para não perder a foto de capa escolhida pelo usuário.
+ */
+export async function renameThumbnailCacheKey(oldKey, newKey) {
+  if (!oldKey || !newKey || oldKey === newKey) return false;
+  try {
+    const db = await openFoldersDB();
+    const tx = db.transaction(STORE_THUMBS, 'readwrite');
+    const store = tx.objectStore(STORE_THUMBS);
+    const req = store.get(oldKey);
+    req.onsuccess = () => {
+      if (req.result) {
+        store.put({ ...req.result, key: newKey });
+        store.delete(oldKey);
+      }
+    };
+    return new Promise((resolve) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch (err) {
+    console.warn('Erro ao transferir miniatura no cache:', err);
     return false;
   }
 }

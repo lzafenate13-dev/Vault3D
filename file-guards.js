@@ -26,6 +26,24 @@ function isValidModelFileName(name) {
   return MODEL_EXT_RE.test(trimmed);
 }
 
+// Categoria (subpasta no disco usada para organizar a Biblioteca): nome simples, sem separadores
+function isValidCategoryName(name) {
+  if (typeof name !== 'string') return false;
+  const trimmed = name.trim();
+  if (!trimmed || trimmed !== name || trimmed.length > 80) return false;
+  if (/[\\/:*?"<>|\0]/.test(trimmed)) return false;
+  if (/^[.]/.test(trimmed) || /[. ]$/.test(trimmed)) return false;
+  if (RESERVED_NAME_RE.test(trimmed)) return false;
+  return true;
+}
+
+// Caminho relativo de categoria: um ou mais nomes válidos separados por '/'
+function isValidCategoryRelativePath(relPath) {
+  if (typeof relPath !== 'string' || !relPath) return false;
+  const parts = relPath.split('/');
+  return parts.length > 0 && parts.every(isValidCategoryName);
+}
+
 // Pedaço de arquivo pedido pela janela: números inteiros, sem negativo e com limite de tamanho
 function isValidChunkRequest(start, length) {
   return Number.isSafeInteger(start) && start >= 0
@@ -51,6 +69,8 @@ module.exports = {
   MAX_CHUNK_BYTES,
   isModelFilePath,
   isValidModelFileName,
+  isValidCategoryName,
+  isValidCategoryRelativePath,
   isValidChunkRequest,
   isAllowedMakerOnlineUrl,
   isHttpUrl

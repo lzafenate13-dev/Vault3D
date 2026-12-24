@@ -372,6 +372,38 @@ body.dashboard-body {
   border-radius: 9999px;
 }
 
+.btn-new-category {
+  background: transparent;
+  border: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #38bdf8;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-new-category:hover { background: rgba(56, 189, 248, 0.14); }
+
+/* Ações de categoria (renomear / remover vazia) na barra lateral */
+.btn-category-action {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45;
+  font-size: 0.72rem;
+  line-height: 1;
+  transition: var(--transition);
+}
+.sidebar-folder-item:hover .btn-category-action { opacity: 0.9; }
+.btn-category-action:hover { color: #38bdf8; background: rgba(56, 189, 248, 0.12); opacity: 1 !important; }
+.btn-category-action.is-remove:hover { color: #f87171; background: rgba(248, 113, 113, 0.12); }
+
 /* Chamada secundária: Exibir todas as pastas */
 .sidebar-all-folders-wrap {
   margin: 0.25rem 0 0.45rem;

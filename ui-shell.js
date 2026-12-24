@@ -11,13 +11,21 @@
   const nav = document.querySelector('.sidebar-nav');
   const search = document.getElementById('searchInput');
 
+  let activeCategoryLabel = '';
+
   function syncTitle() {
     // Inclui itens fora da lista principal (ex.: Configurações, no rodapé da barra lateral)
     const active = document.querySelector('.sidebar-nav-item.active .nav-label');
-    const label = active ? active.textContent.trim() : 'Todos os modelos';
+    const label = activeCategoryLabel || (active ? active.textContent.trim() : 'Todos os modelos');
     if (title && title.textContent !== label) title.textContent = label;
     if (crumb && crumb.textContent !== label) crumb.textContent = label;
   }
+
+  // Categoria (pasta/subpasta) ativa aparece no cabeçalho quando a pessoa filtra a Biblioteca
+  window.addEventListener('vault3d:category-label', (e) => {
+    activeCategoryLabel = e.detail || '';
+    syncTitle();
+  });
 
   if (nav) {
     new MutationObserver(syncTitle).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });

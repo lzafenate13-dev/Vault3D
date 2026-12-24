@@ -168,11 +168,14 @@
           </nav>
         </div>
 
-        <!-- Seção: Pastas Conectadas -->
-        <div class="sidebar-section sidebar-folders-section" id="sidebarFoldersSection">
+        <!-- Seção: Pastas conectadas usadas como Categorias -->
+        <div class="sidebar-section sidebar-folders-section" id="sidebarFoldersSection" title="Suas pastas conectadas e subpastas organizadas como categorias">
           <div class="sidebar-section-header">
-            <div class="sidebar-section-title">Pastas conectadas</div>
-            <span class="sidebar-folders-count" id="sidebarFoldersCountBadge">0</span>
+            <div class="sidebar-section-title">Categorias</div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <button class="btn-new-category" id="btnNewCategory" type="button" title="Criar nova categoria (subpasta)" style="display: none;">+ Nova</button>
+              <span class="sidebar-folders-count" id="sidebarFoldersCountBadge">0</span>
+            </div>
           </div>
 
           <!-- Chamada secundária: Exibir todas as pastas -->
@@ -181,7 +184,7 @@
               <span class="all-folders-icon">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
               </span>
-              <span class="all-folders-text">Todas as pastas</span>
+              <span class="all-folders-text">Todas as categorias</span>
               <span class="all-folders-badge" id="allFoldersBadge"></span>
             </button>
           </div>
@@ -889,6 +892,28 @@
         <button type="button" class="btn-cancel-logout" id="btnMoveConflictCancel">Cancelar</button>
         <button type="button" class="btn-cancel-logout" id="btnMoveConflictSkip">Pular</button>
         <button type="button" class="btn-move-confirm" id="btnMoveConflictKeep">Manter os dois</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: criar ou renomear categoria (subpasta no disco) -->
+  <div class="modal category-modal" id="categoryModal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="categoryModalTitle">
+    <div class="modal-backdrop" id="categoryModalBackdrop"></div>
+    <div class="category-card">
+      <h3 class="move-card-title" id="categoryModalTitle">Nova categoria</h3>
+      <p class="move-card-sub" id="categoryModalSub">Cria uma subpasta no disco dentro de uma pasta conectada.</p>
+      <div class="category-field" id="categoryParentField">
+        <label for="categoryParentSelect">Dentro de</label>
+        <select id="categoryParentSelect" class="category-input"></select>
+      </div>
+      <div class="category-field">
+        <label for="categoryNameInput">Nome da categoria</label>
+        <input id="categoryNameInput" class="category-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Ex.: Peças para venda">
+      </div>
+      <p class="category-error" id="categoryModalError"></p>
+      <div class="category-actions">
+        <button type="button" class="btn-cancel-logout" id="btnCancelCategory">Cancelar</button>
+        <button type="button" class="btn-move-confirm" id="btnConfirmCategory" disabled>Criar categoria</button>
       </div>
     </div>
   </div>

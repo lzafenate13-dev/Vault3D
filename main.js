@@ -321,22 +321,25 @@ async function moveBackupWithModel(oldModelPath, newModelPath) {
 }
 
 async function scanDirectoryDiskRecursive(dirPath, rootPath = dirPath) {
-  let results = [];
+  let files = [];
+  let dirs = [];
   try {
     const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
     for (const entry of entries) {
       const fullPath = path.join(dirPath, entry.name);
       if (entry.isDirectory()) {
-        // Pasta interna de backups do Vault3D: nunca listar como modelo
-        if (entry.name.toLowerCase() === MODEL_BACKUP_DIR.toLowerCase()) continue;
+        // Pastas internas/ocultas (incluindo .vault3d-backups) nunca aparecem como categorias
+        if (entry.name.startsWith('.') || entry.name.toLowerCase() === MODEL_BACKUP_DIR.toLowerCase()) continue;
+        dirs.push(path.relative(rootPath, fullPath).replace(/\\/g, '/'));
         const sub = await scanDirectoryDiskRecursive(fullPath, rootPath);
-        results = results.concat(sub);
+        files = files.concat(sub.files);
+        dirs = dirs.concat(sub.dirs);
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase().replace('.', '');
         if (ext === 'stl' || ext === '3mf' || ext === 'svg') {
           const stats = await fs.promises.stat(fullPath);
           const relPath = path.relative(rootPath, fullPath).replace(/\\/g, '/');
-          results.push({
+          files.push({
             name: entry.name,
             path: relPath,
             size: stats.size,
@@ -350,7 +353,7 @@ async function scanDirectoryDiskRecursive(dirPath, rootPath = dirPath) {
   } catch (err) {
     console.warn(`Erro ao ler pasta ${dirPath}:`, err);
   }
-  return results;
+  return { files, dirs };
 }
 
 // 5.1. Varredura nativa completa de pasta no disco
@@ -370,12 +373,13 @@ ipcMain.handle('scan-folder-disk', async (event, targetPathOrName) => {
     if (!stat.isDirectory()) {
       return { success: false, notFolder: true, message: 'O caminho não é uma pasta' };
     }
-    const files = await scanDirectoryDiskRecursive(targetFolder, targetFolder);
+    const { files, dirs } = await scanDirectoryDiskRecursive(targetFolder, targetFolder);
     return {
       success: true,
       folderPath: targetFolder,
       folderName: folderNameOf(targetFolder),
-      files
+      files,
+      dirs
     };
   } catch (err) {
     return { success: false, message: err.message };
@@ -559,7 +563,68 @@ ipcMain.handle('rename-file', async (event, { oldPath, newName } = {}) => {
   }
 });
 
-// 7.0 Hash SHA-256 do arquivo inteiro (confirma cópias idênticas antes de excluir duplicados)
+// 7.0 Categorias (subpastas no disco dentro de uma Pasta conectada)
+
+function resolveCategoryPath(rootPath, relativePath) {
+  if (typeof rootPath !== 'string' || !path.isAbsolute(rootPath) || !guards.isValidCategoryRelativePath(relativePath)) {
+    return null;
+  }
+  const root = path.resolve(rootPath);
+  const target = path.resolve(root, relativePath);
+  // Nunca deixa sair da Pasta conectada
+  if (!target.toLowerCase().startsWith(root.toLowerCase() + path.sep)) return null;
+  return { root, target };
+}
+
+ipcMain.handle('create-category', async (event, { rootPath, relativePath } = {}) => {
+  const resolved = resolveCategoryPath(rootPath, relativePath);
+  if (!resolved) return { success: false, message: 'Nome de categoria inválido' };
+  const { root, target } = resolved;
+  if (!fs.existsSync(root)) return { success: false, message: 'Pasta conectada não encontrada no disco' };
+  if (fs.existsSync(target)) return { success: false, message: 'Já existe uma categoria com esse nome' };
+  try {
+    // Sem recursive: a categoria pai precisa existir
+    await fs.promises.mkdir(target);
+    return { success: true, path: target };
+  } catch (err) {
+    return { success: false, message: err.code === 'ENOENT' ? 'A categoria pai não existe no disco' : err.message };
+  }
+});
+
+ipcMain.handle('rename-category', async (event, { rootPath, relativePath, newName } = {}) => {
+  const resolved = resolveCategoryPath(rootPath, relativePath);
+  if (!resolved || !guards.isValidCategoryName(newName)) {
+    return { success: false, message: 'Nome de categoria inválido: use letras, números e espaços (sem \\ / : * ? " < > |)' };
+  }
+  const { target } = resolved;
+  const newPath = path.join(path.dirname(target), newName);
+  if (!fs.existsSync(target)) return { success: false, message: 'Categoria não encontrada no disco' };
+  if (newPath.toLowerCase() !== target.toLowerCase() && fs.existsSync(newPath)) {
+    return { success: false, message: 'Já existe uma categoria com esse nome' };
+  }
+  try {
+    await fs.promises.rename(target, newPath);
+    return { success: true, newPath };
+  } catch (err) {
+    return { success: false, message: err.message };
+  }
+});
+
+ipcMain.handle('remove-category', async (event, { rootPath, relativePath } = {}) => {
+  const resolved = resolveCategoryPath(rootPath, relativePath);
+  if (!resolved) return { success: false, message: 'Categoria inválida' };
+  const { target } = resolved;
+  if (!fs.existsSync(target)) return { success: false, message: 'Categoria não encontrada no disco' };
+  try {
+    // rmdir só remove pastas vazias: nenhum modelo é apagado
+    await fs.promises.rmdir(target);
+    return { success: true };
+  } catch (err) {
+    return { success: false, message: err.code === 'ENOTEMPTY' ? 'A categoria ainda contém arquivos ou subcategorias' : err.message };
+  }
+});
+
+// 7.1 Hash SHA-256 do arquivo inteiro (confirma cópias idênticas antes de excluir duplicados)
 ipcMain.handle('hash-file', async (event, filePath) => {
   if (!guards.isModelFilePath(filePath) || !fs.existsSync(filePath)) return null;
   return new Promise((resolve) => {
