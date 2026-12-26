@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.9',
+    date: '2026-12-26',
+    title: 'Acentos corrigidos e guia do token',
+    items: [
+      { icon: 'star', title: 'Acentos corrigidos e guia do token', text: 'Correção dos caracteres acentuados na tela Importar modelo por URL e passo a passo no README para gerar o token do MakerWorld.' }
+    ]
+  },
+  {
     version: '1.7.8',
     date: '2026-12-26',
     title: 'Importação por URL e banco SQLite visíveis',

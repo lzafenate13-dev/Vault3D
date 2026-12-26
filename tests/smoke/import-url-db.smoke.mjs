@@ -20,6 +20,9 @@ test('Botão Importar URL aparece e abre o modal com campo de token', { timeout:
   await btn.click();
   await window.locator('#importUrlModal').waitFor({ state: 'visible', timeout: 5000 });
   assert.ok(await window.locator('#makerworldTokenInput').isVisible());
+  assert.match(await window.locator('#importUrlHint').textContent(), /Configurações/);
+  assert.match(await window.locator('#importUrlModal .edit-card-hint').last().textContent(), /O token é salvo localmente no SQLite.*Necessário/s);
+  assert.doesNotMatch(await window.locator('#importUrlModal').textContent(), /\uFFFD/);
   await window.locator('#btnCloseImportUrlModal').click();
 });
 

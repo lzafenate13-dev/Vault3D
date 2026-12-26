@@ -244,7 +244,7 @@ async function fetchJson(url, headers = {}) {
 
 function extractMakerWorldModelId(url) {
   const m = String(url).match(/\/models\/(\d+)/);
-  if (!m) throw new Error('N�o foi poss�vel identificar o ID do modelo MakerWorld na URL.');
+  if (!m) throw new Error('Não foi possível identificar o ID do modelo MakerWorld na URL.');
   return m[1];
 }
 function extractMakerWorldProfileId(url) {
@@ -288,7 +288,7 @@ async function makerworldGetOptions(url) {
 
 async function makerworldDownloadUrl(modelId, profileId) {
   const token = (vaultDb.getSetting('makerworld_token') || '').trim();
-  if (!token) throw new Error('Configure o token da MakerWorld/Bambu Cloud em Configura��es para baixar arquivos.');
+  if (!token) throw new Error('Configure o token da MakerWorld/Bambu Cloud em Configurações para baixar arquivos.');
   const data = await fetchJson('https://api.bambulab.com/v1/iot-service/api/user/profile/' + profileId + '?model_id=' + modelId, {
     'Authorization': 'Bearer ' + token,
     'User-Agent': 'Vault3D'
@@ -300,12 +300,12 @@ async function makerworldDownloadUrl(modelId, profileId) {
     const u = item.url || item.downloadUrl || item.download_url;
     if (u) return u;
   }
-  throw new Error('A MakerWorld n�o retornou URL de download para este arquivo.');
+  throw new Error('A MakerWorld não retornou URL de download para este arquivo.');
 }
 
 function extractPrintablesModelId(url) {
   const m = String(url).match(/model\/(\d+)/);
-  if (!m) throw new Error('N�o foi poss�vel identificar o ID do modelo Printables na URL.');
+  if (!m) throw new Error('Não foi possível identificar o ID do modelo Printables na URL.');
   return m[1];
 }
 
@@ -368,7 +368,7 @@ async function printablesDownloadUrl(modelId, fileId) {
   const clientUid = await printablesGetClientUid();
   const data = await printablesGraphql(PRINTABLES_FILE_QUERY, { fileType: 'stl', id: String(fileId), modelId: String(modelId), source: 'model_detail' }, clientUid);
   const link = (((((data || {}).data || {}).getDownloadLink || {}).output || {}).link);
-  if (!link) throw new Error('Printables n�o retornou link de download.');
+  if (!link) throw new Error('Printables não retornou link de download.');
   return link;
 }
 
@@ -383,7 +383,7 @@ async function importModelFromUrl(payload) {
   // resolve folder record
   const folders = vaultDb.listFolders();
   const folderRec = folders.find(f => f.id === targetFolderId);
-  if (!folderRec || !folderRec.diskPath) return { ok: false, message: 'Escolha uma pasta conectada v�lida como destino.' };
+  if (!folderRec || !folderRec.diskPath) return { ok: false, message: 'Escolha uma pasta conectada válida como destino.' };
   const baseDir = folderRec.diskPath;
   const sub = String(payload.subPath || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
   const destDir = sub ? path.join(baseDir, sub) : baseDir;
@@ -437,7 +437,7 @@ async function getImportOptions(url) {
   if (/printables\.com/i.test(u)) return await printablesGetOptions(u);
   // fallback: try printables pattern
   if (/model\/\d+/.test(u)) return await printablesGetOptions(u);
-  throw new Error('URL n�o suportada. Use links do Printables ou MakerWorld.');
+  throw new Error('URL não suportada. Use links do Printables ou MakerWorld.');
 }
 // ---- Vault3D SQLite (metadata) ----
 ipcMain.handle('db-get-info', async () => { await dbReady; return vaultDb.getInfo(); });

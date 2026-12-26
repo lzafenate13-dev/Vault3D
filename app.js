@@ -4389,7 +4389,7 @@ function openImportUrlModal() {
       for (const f of folders) {
         const opt = document.createElement('option');
         opt.value = f.id;
-        opt.textContent = f.name + (f.diskPath ? '' : ' (caminho n�o encontrado)');
+        opt.textContent = f.name + (f.diskPath ? '' : ' (caminho não encontrado)');
         if (state.activeFolderId && f.id === state.activeFolderId) opt.selected = true;
         el.dest.appendChild(opt);
       }
@@ -4498,7 +4498,7 @@ async function confirmImportUrl() {
     } else {
       const errs = (res && res.errors) || [];
       const okCount = (res && res.imported || []).length;
-      const msg = (okCount ? okCount + ' importado(s). ' : '') + (errs.length ? 'Falhas: ' + errs.map(e => e.name + ': ' + e.message).join('; ') : (res && res.message) || 'Falha na importa��o.');
+      const msg = (okCount ? okCount + ' importado(s). ' : '') + (errs.length ? 'Falhas: ' + errs.map(e => e.name + ': ' + e.message).join('; ') : (res && res.message) || 'Falha na importação.');
       setImportStatus(msg, errs.length ? 'error' : 'ok');
       if (okCount) { await refreshLibrary(); }
     }
