@@ -6,6 +6,15 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.13',
+    date: '2026-12-26',
+    title: 'Correção do link de download do MakerWorld',
+    items: [
+      { icon: 'settings', title: 'Download do MakerWorld corrigido', text: 'O link assinado do 3MF vem no topo do JSON de /instance/{id}/f3mf; antes era descartado por esperar um wrapper "data", gerando HTTP 401 mesmo com token válido.' },
+      { icon: 'shield', title: 'Diagnóstico por endpoint', text: 'Quando o download falha, a mensagem lista os status HTTP de cada região/endpoint tentado, facilitando identificar token expirado vs. perfil indisponível.' }
+    ]
+  },
+  {
     version: '1.7.12',
     date: '2026-12-26',
     title: 'Login Bambu Lab embutido para downloads do MakerWorld',

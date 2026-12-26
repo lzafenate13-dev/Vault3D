@@ -8,6 +8,7 @@ const slicers = require('./slicers');
 const guards = require('./file-guards');
 const { isTestModeEnabled, TEST_MODE_ARG } = require('./test-mode');
 const vaultDb = require('./db');
+const { extractDownloadUrl } = require('./makerworld-api');
 
 app.name = 'Vault3D';
 
@@ -254,10 +255,11 @@ function extractMakerWorldProfileId(url) {
 
 const MAKERWORLD_TOKEN_HINT = 'A forma mais confiável é entrar com sua conta em Configurações → Banco local (SQLite) → "Entrar com conta Bambu Lab" (e-mail + código). Se preferir o navegador, copie o cookie "token" de makerworld.com/bambulab.com ou o valor de "Bearer ..." no cabeçalho Authorization da aba Rede; os cookies __cf_bm, bbl_csrf_token, mall_token e TAconsentID não servem. Veja o README.';
 
-function makerworldAuthError(res) {
+function makerworldAuthError(res, details) {
   if (res.status === 401 || res.status === 403) {
     const suffix = res.status === 403 ? ' (a API exige login para baixar o 3MF)' : '';
-    throw new Error('Token MakerWorld/Bambu Cloud inválido ou expirado' + suffix + '. ' + MAKERWORLD_TOKEN_HINT);
+    const diag = details ? ' [' + details + ']' : '';
+    throw new Error('Token MakerWorld/Bambu Cloud inválido ou expirado' + suffix + diag + '. ' + MAKERWORLD_TOKEN_HINT);
   }
   throw new Error('MakerWorld/Bambu Cloud respondeu HTTP ' + res.status + ' ao buscar o link de download.');
 }
@@ -313,44 +315,40 @@ async function makerworldDownloadUrl(modelId, profileId, instanceId) {
     ? ['https://api.bambulab.cn', 'https://api.bambulab.com']
     : ['https://api.bambulab.com', 'https://api.bambulab.cn'];
 
-  // Endpoint principal: aceita o Bearer da conta Bambu Cloud e devolve a URL assinada do 3MF.
-  let authStatus = null;
-  for (const host of hosts) {
-    const res = await fetch(host + '/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId), {
-      headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const payload = data.data || data;
-      const direct = payload.url || payload.downloadUrl || payload.download_url;
-      if (direct) return direct;
-      for (const item of (payload.files || [])) {
-        const u = item.url || item.downloadUrl || item.download_url;
-        if (u) return u;
-      }
-    } else if (res.status !== 401 && res.status !== 403) {
-      throw new Error('MakerWorld/Bambu Cloud respondeu HTTP ' + res.status + ' ao buscar o link de download.');
-    } else {
-      authStatus = res.status;
+  // O link assinado do 3MF vem de /instance/{instanceId}/f3mf (campo "url" no topo do JSON);
+  // /iot-service/api/user/profile devolve os metadados do perfil e, em alguns casos, o "url".
+  const endpoints = [];
+  const instance = encodeURIComponent(String(instanceId || profileId || modelId));
+  for (const host of hosts) endpoints.push(host + '/v1/design-service/instance/' + instance + '/f3mf?type=download');
+  for (const host of hosts) endpoints.push(host + '/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId));
+
+  let authStatus = 0;
+  let okButNoUrl = false;
+  const failures = [];
+  for (const endpoint of endpoints) {
+    let res;
+    try {
+      res = await fetch(endpoint, { headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow' });
+    } catch (err) {
+      failures.push(new URL(endpoint).host + ' erro de rede');
+      continue;
     }
+    if (!res.ok) {
+      if (res.status !== 401 && res.status !== 403) {
+        throw new Error('MakerWorld/Bambu Cloud respondeu HTTP ' + res.status + ' ao buscar o link de download.');
+      }
+      authStatus = authStatus || res.status;
+      failures.push(new URL(endpoint).host + ' HTTP ' + res.status);
+      continue;
+    }
+    const data = await res.json();
+    const direct = extractDownloadUrl(data);
+    if (direct) return direct;
+    okButNoUrl = true;
   }
 
-  // Fallback: /design-service/instance/{instanceId}/f3mf?type=download
-  // Pode responder 403 mesmo com token válido (exige cookie de sessão web), por isso é tentado por último.
-  if (instanceId && instanceId !== profileId) {
-    for (const host of hosts) {
-      const alt = await fetch(host + '/v1/design-service/instance/' + encodeURIComponent(instanceId) + '/f3mf?type=download', {
-        headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
-      });
-      if (alt.ok) {
-        const payload = (await alt.json()).data || {};
-        const direct = payload.url || payload.downloadUrl || payload.download_url;
-        if (direct) return direct;
-      }
-    }
-  }
-
-  makerworldAuthError({ status: authStatus || 401 });
+  if (okButNoUrl) throw new Error('A MakerWorld/Bambu Cloud respondeu, mas não retornou URL de download para este perfil' + (failures.length ? ' [' + failures.join(', ') + ']' : '') + '. Verifique se o perfil escolhido está disponível para download.');
+  makerworldAuthError({ status: authStatus || 401 }, failures.join(', '));
 }
 
 function extractPrintablesModelId(url) {

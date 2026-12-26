@@ -60,16 +60,24 @@ test('Configurações exibem status do SQLite e salvam o token MakerWorld', { ti
   assert.match(await window.locator('#settingsTokenHint').textContent(), /Token recusado pela Bambu Lab/);
 });
 
-test('Download do MakerWorld sem token falha com instrução do cookie', { timeout: 30000 }, async () => {
-  await window.evaluate(() => window.electronAPI.dbSetSetting('makerworld_token', ''));
+test('Download do MakerWorld sem token falha com instrução do login e, com token inválido, inclui diagnóstico por endpoint', { timeout: 30000 }, async () => {
   const folders = await window.evaluate(() => window.electronAPI.dbListFolders());
   assert.equal(folders.length, 1, 'pasta conectada deve estar no SQLite');
-  const res = await window.evaluate((folder) => window.electronAPI.importModelFromUrl({
+  const payload = {
     url: 'https://makerworld.com/pt/models/3554799-flexi-black-panther#profileId-4067386',
-    folderId: folder.id,
-    diskPath: folder.diskPath,
+    folderId: folders[0].id,
+    diskPath: folders[0].diskPath,
     files: [{ source: 'makerworld', id: '1123010422', instanceId: '4067386', parentId: 'USf4b0e523dd54a2', name: 'teste.3mf', typeName: '3mf' }]
-  }), folders[0]);
+  };
+  await window.evaluate(() => window.electronAPI.dbSetSetting('makerworld_token', 'token-invalido-vault3d'));
+  const invalid = await window.evaluate(p => window.electronAPI.importModelFromUrl(p), payload);
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.imported.length, 0);
+  assert.match(invalid.errors[0].message, /Token MakerWorld\/Bambu Cloud inválido ou expirado/);
+  assert.match(invalid.errors[0].message, /\[.*HTTP 40[13]/, 'erro deve incluir diagnóstico dos endpoints tentados');
+
+  await window.evaluate(() => window.electronAPI.dbSetSetting('makerworld_token', ''));
+  const res = await window.evaluate(p => window.electronAPI.importModelFromUrl(p), payload);
   assert.equal(res.ok, false);
   assert.equal(res.imported.length, 0);
   assert.match(res.errors[0].message, /Entrar com conta Bambu Lab/);
