@@ -7,6 +7,7 @@ const { autoUpdater } = require('electron-updater');
 const slicers = require('./slicers');
 const guards = require('./file-guards');
 const { isTestModeEnabled, TEST_MODE_ARG } = require('./test-mode');
+const vaultDb = require('./db');
 
 app.name = 'Vault3D';
 
@@ -17,6 +18,14 @@ if (testMode) {
   app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'vault3d-test-')));
 }
 slicers.init(app.getPath('userData'));
+
+let dbReady = vaultDb.initDb(app.getPath('userData')).then((info) => {
+  console.log('[DB] pronto:', info.path || info.reason || 'ok');
+  return info;
+}).catch((err) => {
+  console.warn('[DB] falha ao iniciar:', err && err.message ? err.message : err);
+  return { ok:false, reason: String(err) };
+});
 
 const PROTOCOL_PREFIX = 'vault3d';
 
@@ -207,6 +216,252 @@ autoUpdater.on('error', (err) => {
 // ==========================================
 
 // 1. Obter a versão do aplicativo
+
+function sanitizeFileName(name) {
+  return String(name || 'model').replace(/[\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 180) || 'model';
+}
+
+async function downloadToFile(url, destPath, headers = {}) {
+  const res = await fetch(url, { headers, redirect: 'follow' });
+  if (!res.ok) throw new Error('Download falhou: HTTP ' + res.status);
+  const buf = Buffer.from(await res.arrayBuffer());
+  await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
+  await fs.promises.writeFile(destPath, buf);
+  return { size: buf.length };
+}
+
+function decodeDataUrlBase64(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return null;
+  return { mime: m[1], buffer: Buffer.from(m[2], 'base64') };
+}
+
+async function fetchJson(url, headers = {}) {
+  const res = await fetch(url, { headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow' });
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' ao consultar ' + url);
+  return await res.json();
+}
+
+function extractMakerWorldModelId(url) {
+  const m = String(url).match(/\/models\/(\d+)/);
+  if (!m) throw new Error('N�o foi poss�vel identificar o ID do modelo MakerWorld na URL.');
+  return m[1];
+}
+function extractMakerWorldProfileId(url) {
+  const m = String(url).match(/profileId[-=](\d+)/);
+  return m ? m[1] : null;
+}
+
+async function makerworldGetOptions(url) {
+  const modelId = extractMakerWorldModelId(url);
+  const data = await fetchJson('https://api.bambulab.com/v1/design-service/design/' + modelId, { 'User-Agent': 'Vault3D' });
+  const design = data.data || data;
+  const title = design.title || design.name || ('MakerWorld ' + modelId);
+  const requestedProfileId = extractMakerWorldProfileId(url);
+  let instances = Array.isArray(design.instances) ? design.instances : [];
+  if (requestedProfileId) {
+    const filtered = instances.filter(inst => String(inst.profileId) === requestedProfileId || String(inst.id) === requestedProfileId);
+    if (filtered.length) instances = filtered;
+    else instances = [{ profileId: requestedProfileId, name: title }];
+  }
+  if (!instances.length) instances = [{ profileId: modelId, name: title }];
+  return {
+    source: 'makerworld',
+    modelId: String(design.modelId || modelId),
+    title,
+    files: instances.map(inst => {
+      const profileId = String(inst.profileId || inst.id || modelId);
+      let name = inst.name || title;
+      if (!/\.3mf$/i.test(name)) name = name + '.3mf';
+      return {
+        source: 'makerworld',
+        id: profileId,
+        parentId: String(design.modelId || modelId),
+        name,
+        typeName: '3mf',
+        previewUrl: inst.cover || inst.coverUrl || design.cover || design.coverUrl || '',
+        folder: 'MakerWorld'
+      };
+    })
+  };
+}
+
+async function makerworldDownloadUrl(modelId, profileId) {
+  const token = (vaultDb.getSetting('makerworld_token') || '').trim();
+  if (!token) throw new Error('Configure o token da MakerWorld/Bambu Cloud em Configura��es para baixar arquivos.');
+  const data = await fetchJson('https://api.bambulab.com/v1/iot-service/api/user/profile/' + profileId + '?model_id=' + modelId, {
+    'Authorization': 'Bearer ' + token,
+    'User-Agent': 'Vault3D'
+  });
+  const payload = data.data || data;
+  const direct = payload.url || payload.downloadUrl || payload.download_url;
+  if (direct) return direct;
+  for (const item of (payload.files || [])) {
+    const u = item.url || item.downloadUrl || item.download_url;
+    if (u) return u;
+  }
+  throw new Error('A MakerWorld n�o retornou URL de download para este arquivo.');
+}
+
+function extractPrintablesModelId(url) {
+  const m = String(url).match(/model\/(\d+)/);
+  if (!m) throw new Error('N�o foi poss�vel identificar o ID do modelo Printables na URL.');
+  return m[1];
+}
+
+async function printablesGraphql(query, variables, clientUid) {
+  const res = await fetch('https://api.printables.com/graphql/', {
+    method: 'POST',
+    headers: {
+      'accept': 'application/graphql-response+json, application/graphql+json, application/json',
+      'content-type': 'application/json',
+      'client-uid': clientUid || '',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    },
+    body: JSON.stringify({ query, variables })
+  });
+  if (!res.ok) throw new Error('Printables GraphQL falhou: HTTP ' + res.status);
+  return await res.json();
+}
+
+async function printablesGetClientUid() {
+  const res = await fetch('https://www.printables.com/', { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  const html = await res.text();
+  const m = html.match(/data-client-uid="(([a-z0-9-])+)/i);
+  return m ? m[1] : '';
+}
+
+const PRINTABLES_MODEL_QUERY = `query ModelFiles($id: ID!) {
+  model: print(id: $id) { id filesType stls { ...StlDetail __typename } __typename }
+}
+fragment StlDetail on STLType { id created name folder note fileSize filePreviewPath order __typename }`;
+
+const PRINTABLES_FILE_QUERY = `mutation GetDownloadLink($id: ID!, $modelId: ID!, $fileType: DownloadFileTypeEnum!, $source: DownloadSourceEnum!) {
+  getDownloadLink(id: $id, printId: $modelId, fileType: $fileType, source: $source) {
+    ok errors { ...Error __typename }
+    output { link count ttl __typename } __typename }
+}
+fragment Error on ErrorType { field messages __typename }`;
+
+async function printablesGetOptions(url) {
+  const modelId = extractPrintablesModelId(url);
+  const clientUid = await printablesGetClientUid();
+  const data = await printablesGraphql(PRINTABLES_MODEL_QUERY, { id: modelId }, clientUid);
+  const stls = (((data || {}).data || {}).model || {}).stls || [];
+  return {
+    source: 'printables',
+    modelId,
+    title: 'Printables ' + modelId,
+    files: stls.map(s => ({
+      source: 'printables',
+      id: String(s.id),
+      parentId: String(modelId),
+      name: s.name || ('model-' + s.id + '.stl'),
+      typeName: (String(s.name || '').split('.').pop() || 'stl').toLowerCase(),
+      previewUrl: s.filePreviewPath ? ('https://files.printables.com/' + String(s.filePreviewPath).replace(/^\/+/, '')) : '',
+      folder: s.folder || 'Printables'
+    }))
+  };
+}
+
+async function printablesDownloadUrl(modelId, fileId) {
+  const clientUid = await printablesGetClientUid();
+  const data = await printablesGraphql(PRINTABLES_FILE_QUERY, { fileType: 'stl', id: String(fileId), modelId: String(modelId), source: 'model_detail' }, clientUid);
+  const link = (((((data || {}).data || {}).getDownloadLink || {}).output || {}).link);
+  if (!link) throw new Error('Printables n�o retornou link de download.');
+  return link;
+}
+
+async function importModelFromUrl(payload) {
+  const url = String(payload.url || '').trim();
+  const targetFolderId = payload.folderId;
+  const selected = Array.isArray(payload.files) ? payload.files : [];
+  if (!url) return { ok: false, message: 'URL vazia.' };
+  if (!selected.length) return { ok: false, message: 'Nenhum arquivo selecionado.' };
+
+  const folder = (await Promise.resolve(vaultDb.listFolders())).find(f => f.id === targetFolderId) || (vaultDb.listFolders().find(f => f.id === targetFolderId));
+  // resolve folder record
+  const folders = vaultDb.listFolders();
+  const folderRec = folders.find(f => f.id === targetFolderId);
+  if (!folderRec || !folderRec.diskPath) return { ok: false, message: 'Escolha uma pasta conectada v�lida como destino.' };
+  const baseDir = folderRec.diskPath;
+  const sub = String(payload.subPath || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
+  const destDir = sub ? path.join(baseDir, sub) : baseDir;
+  await fs.promises.mkdir(destDir, { recursive: true });
+
+  const imported = [];
+  const errors = [];
+  for (const file of selected) {
+    try {
+      const name = sanitizeFileName(file.name || ('imported.' + (file.typeName || 'stl')));
+      let destPath = path.join(destDir, name);
+      if (fs.existsSync(destPath)) {
+        const ext = path.extname(name);
+        const stem = name.slice(0, name.length - ext.length);
+        destPath = path.join(destDir, stem + '-' + Date.now() + ext);
+      }
+      let downloadUrl = '';
+      if (file.source === 'makerworld') {
+        downloadUrl = await makerworldDownloadUrl(file.parentId, file.id);
+      } else {
+        downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
+      }
+      const dl = await downloadToFile(downloadUrl, destPath, { 'User-Agent': 'Vault3D' });
+      // try download thumbnail
+      let thumbPath = null;
+      if (file.previewUrl) {
+        try {
+          const tr = await fetch(file.previewUrl, { headers: { 'User-Agent': 'Vault3D' } });
+          if (tr.ok) {
+            const tbuf = Buffer.from(await tr.arrayBuffer());
+            thumbPath = destPath + '.thumb.jpg';
+            await fs.promises.writeFile(thumbPath, tbuf);
+          }
+        } catch (_) {}
+      }
+      vaultDb.addImportHistory({ source: file.source, url, modelName: name, folderPath: destPath, status: 'ok', message: '' });
+      imported.push({ name, path: destPath, size: dl.size, source: file.source, thumbnailPath: thumbPath });
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      vaultDb.addImportHistory({ source: file.source || '', url, modelName: file.name || '', folderPath: destDir, status: 'error', message: msg });
+      errors.push({ name: file.name, message: msg });
+    }
+  }
+  return { ok: errors.length === 0, imported, errors, destDir };
+}
+
+async function getImportOptions(url) {
+  const u = String(url || '').trim();
+  if (!u) throw new Error('Informe uma URL.');
+  if (/makerworld\.com/i.test(u)) return await makerworldGetOptions(u);
+  if (/printables\.com/i.test(u)) return await printablesGetOptions(u);
+  // fallback: try printables pattern
+  if (/model\/\d+/.test(u)) return await printablesGetOptions(u);
+  throw new Error('URL n�o suportada. Use links do Printables ou MakerWorld.');
+}
+// ---- Vault3D SQLite (metadata) ----
+ipcMain.handle('db-get-info', async () => { await dbReady; return vaultDb.getInfo(); });
+ipcMain.handle('db-export-snapshot', async () => { await dbReady; return vaultDb.exportSnapshot(); });
+ipcMain.handle('db-get-settings', async () => { await dbReady; return vaultDb.getAllSettings(); });
+ipcMain.handle('db-set-setting', async (e, key, value) => { await dbReady; vaultDb.setSetting(String(key||''), value == null ? '' : String(value)); return true; });
+ipcMain.handle('db-list-folders', async () => { await dbReady; return vaultDb.listFolders(); });
+ipcMain.handle('db-upsert-folder', async (e, folder) => { await dbReady; vaultDb.upsertFolder(folder || {}); return true; });
+ipcMain.handle('db-delete-folder', async (e, id) => { await dbReady; vaultDb.deleteFolder(String(id||'')); return true; });
+ipcMain.handle('db-rename-folder-meta', async (e, oldName, newName) => { await dbReady; vaultDb.renameFolderMeta(String(oldName||''), String(newName||'')); return true; });
+ipcMain.handle('db-get-model-meta', async () => { await dbReady; return vaultDb.getAllModelMeta(); });
+ipcMain.handle('db-upsert-model', async (e, model) => { await dbReady; vaultDb.upsertModel(model || {}); return true; });
+ipcMain.handle('db-set-favorite', async (e, key, isFavorite) => { await dbReady; vaultDb.setFavorite(String(key||''), !!isFavorite); return true; });
+ipcMain.handle('db-bulk-set-favorite', async (e, keys, isFavorite) => { await dbReady; return vaultDb.bulkSetFavorite(Array.isArray(keys)?keys:[], !!isFavorite); });
+ipcMain.handle('db-set-custom-link', async (e, key, url) => { await dbReady; vaultDb.setCustomLink(String(key||''), url || ''); return true; });
+ipcMain.handle('db-set-notes', async (e, key, notes) => { await dbReady; vaultDb.setNotes(String(key||''), notes || ''); return true; });
+ipcMain.handle('db-delete-model-meta', async (e, key) => { await dbReady; vaultDb.deleteModelMeta(String(key||'')); return true; });
+ipcMain.handle('db-import-legacy', async (e, payload) => { await dbReady; return vaultDb.importLegacy(payload || {}); });
+ipcMain.handle('db-has-legacy-import', async () => { await dbReady; return vaultDb.hasLegacyImport(); });
+ipcMain.handle('db-add-import-history', async (e, entry) => { await dbReady; vaultDb.addImportHistory(entry || {}); return true; });
+ipcMain.handle('db-list-import-history', async (e, limit) => { await dbReady; return vaultDb.listImportHistory(limit || 50); });
+ipcMain.handle('import-model-from-url', async (e, payload) => { await dbReady; return await importModelFromUrl(payload || {}); });
+ipcMain.handle('import-get-options', async (e, url) => { await dbReady; return await getImportOptions(String(url||'')); });
+
 ipcMain.handle('get-app-version', () => {
   return app.getVersion();
 });

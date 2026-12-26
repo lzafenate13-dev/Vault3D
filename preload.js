@@ -27,6 +27,31 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Abrir pasta ou arquivo no Windows Explorer
   openInExplorer: (filePath) => ipcRenderer.invoke('open-in-explorer', filePath),
 
+  // Banco SQLite (metadados da biblioteca)
+  dbGetInfo: () => ipcRenderer.invoke('db-get-info'),
+  dbExportSnapshot: () => ipcRenderer.invoke('db-export-snapshot'),
+  dbGetSettings: () => ipcRenderer.invoke('db-get-settings'),
+  dbSetSetting: (key, value) => ipcRenderer.invoke('db-set-setting', key, value),
+  dbListFolders: () => ipcRenderer.invoke('db-list-folders'),
+  dbUpsertFolder: (folder) => ipcRenderer.invoke('db-upsert-folder', folder),
+  dbDeleteFolder: (id) => ipcRenderer.invoke('db-delete-folder', id),
+  dbRenameFolderMeta: (oldName, newName) => ipcRenderer.invoke('db-rename-folder-meta', oldName, newName),
+  dbGetModelMeta: () => ipcRenderer.invoke('db-get-model-meta'),
+  dbUpsertModel: (model) => ipcRenderer.invoke('db-upsert-model', model),
+  dbSetFavorite: (key, isFavorite) => ipcRenderer.invoke('db-set-favorite', key, isFavorite),
+  dbBulkSetFavorite: (keys, isFavorite) => ipcRenderer.invoke('db-bulk-set-favorite', keys, isFavorite),
+  dbSetCustomLink: (key, url) => ipcRenderer.invoke('db-set-custom-link', key, url),
+  dbSetNotes: (key, notes) => ipcRenderer.invoke('db-set-notes', key, notes),
+  dbDeleteModelMeta: (key) => ipcRenderer.invoke('db-delete-model-meta', key),
+  dbImportLegacy: (payload) => ipcRenderer.invoke('db-import-legacy', payload),
+  dbHasLegacyImport: () => ipcRenderer.invoke('db-has-legacy-import'),
+  dbAddImportHistory: (entry) => ipcRenderer.invoke('db-add-import-history', entry),
+  dbListImportHistory: (limit) => ipcRenderer.invoke('db-list-import-history', limit),
+
+  // Importar modelo por URL (Printables / MakerWorld)
+  importGetOptions: (url) => ipcRenderer.invoke('import-get-options', url),
+  importModelFromUrl: (payload) => ipcRenderer.invoke('import-model-from-url', payload),
+
   // Abrir arquivo 3D diretamente no Fatiador associado (Bambu Studio, OrcaSlicer, Cura, etc.)
   // slicerId opcional: fatiador escolhido no menu do card (sem ele, vale o padrão configurado)
   openInSlicer: (filePath, slicerId) => ipcRenderer.invoke('open-in-slicer', filePath, slicerId),

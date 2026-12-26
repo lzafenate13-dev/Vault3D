@@ -10,6 +10,53 @@ import { startUsageTracking } from './usage-tracker.js';
 import { openFoldersDB, getModelCacheKey, getCachedThumbnail, saveCachedThumbnail, clearThumbnailCache, pruneThumbnailCache, renameFolderInThumbnailCache, renameThumbnailCacheKey, saveFolderToDB, removeFolderFromDB, getAllFoldersFromDB } from './library-db.js';
 import { loadFavorites, saveFavorites, applyFavorites, addFileFavorite, removeFileFavorite, renameFolderFavorites, favoriteKeyOf } from './favorites.js';
 import { getModelLink, setModelLink, applyModelLinks, renameFolderModelLinks, retargetModelLink, removeModelLinksForModels, isValidModelLink } from './custom-links.js';
+
+// ---- SQLite metadata bridge (main process) ----
+const dbApi = window.electronAPI || {};
+const dbSync = {
+  enabled: !!(dbApi.dbGetModelMeta && dbApi.dbSetFavorite),
+  async getModelMeta() { if (!this.enabled) return []; try { return await dbApi.dbGetModelMeta(); } catch (e) { console.warn('[db] getModelMeta', e); return []; } },
+  async upsertModel(model) { if (!this.enabled || !model) return; try { await dbApi.dbUpsertModel({ key: getModelCacheKey(model), folderName: model.folderName, relPath: model.path || model.name, name: model.name, ext: model.type, size: model.size, lastModified: model.file?.lastModified || 0 }); } catch (e) { console.warn('[db] upsertModel', e); } },
+  async setFavorite(model, value) { if (!this.enabled || !model) return; try { await dbApi.dbSetFavorite(getModelCacheKey(model), !!value); } catch (e) { console.warn('[db] setFavorite', e); } },
+  async bulkSetFavorite(models, value) { if (!this.enabled) return; try { const keys = models.map(m => getModelCacheKey(m)); await dbApi.dbBulkSetFavorite(keys, !!value); } catch (e) { console.warn('[db] bulkSetFavorite', e); } },
+  async setCustomLink(model, url) { if (!this.enabled || !model) return; try { await dbApi.dbSetCustomLink(getModelCacheKey(model), url || ''); } catch (e) { console.warn('[db] setCustomLink', e); } },
+  async deleteModelMeta(model) { if (!this.enabled || !model) return; try { await dbApi.dbDeleteModelMeta(getModelCacheKey(model)); } catch (e) { console.warn('[db] deleteModelMeta', e); } },
+  async upsertFolder(folder) { if (!this.enabled || !folder) return; try { await dbApi.dbUpsertFolder({ id: folder.id, name: folder.name, diskPath: folder.diskPath || null, count: folder.count || 0, dirs: folder.dirs || [] }); } catch (e) { console.warn('[db] upsertFolder', e); } },
+  async deleteFolder(id) { if (!this.enabled) return; try { await dbApi.dbDeleteFolder(id); } catch (e) { console.warn('[db] deleteFolder', e); } },
+  async renameFolderMeta(oldName, newName) { if (!this.enabled) return; try { await dbApi.dbRenameFolderMeta(oldName, newName); } catch (e) { console.warn('[db] renameFolderMeta', e); } },
+  async importLegacyIfNeeded() {
+    if (!this.enabled || !dbApi.dbHasLegacyImport || !dbApi.dbImportLegacy) return;
+    try {
+      const done = await dbApi.dbHasLegacyImport();
+      if (done) return;
+      const favRaw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+      const linksRaw = localStorage.getItem(MODEL_LINKS_STORAGE_KEY);
+      const payload = {
+        favorites: favRaw ? JSON.parse(favRaw) : [],
+        links: linksRaw ? JSON.parse(linksRaw) : {},
+        settings: {
+          slicer_default: localStorage.getItem('antigravity_slicer_default') || '',
+        }
+      };
+      const res = await dbApi.dbImportLegacy(payload);
+      console.log('[db] legacy import:', res);
+    } catch (e) { console.warn('[db] legacy import failed', e); }
+  },
+  async hydrateModels(models) {
+    if (!this.enabled || !models.length) return;
+    const meta = await this.getModelMeta();
+    if (!meta.length) return;
+    const byKey = new Map(meta.map(m => [m.key, m]));
+    for (const model of models) {
+      const m = byKey.get(getModelCacheKey(model));
+      if (!m) continue;
+      if (m.isFavorite) model.isFavorite = true;
+      if (m.customLink) model.customLink = m.customLink;
+      if (m.notes) model.notes = m.notes;
+      if (Array.isArray(m.tags) && m.tags.length) model.tags = m.tags;
+    }
+  }
+};
 import { initWhatsNew } from './whats-new.js';
 import { initFilamentStock, renderFilamentPage, setFilamentSearch, filamentStatusHtml, hasSpools } from './filament-stock.js';
 import { initCalculator, showCalculator } from './calculator-page.js';
@@ -357,6 +404,7 @@ function init() {
   setupTrashFeature();
 
   // Mover arquivos entre as pastas conectadas
+  setupImportUrlFeature();
   setupMoveFeature();
 
   // Edição de nome e foto de capa dos arquivos
@@ -389,6 +437,11 @@ function init() {
     });
   }
   window.addEventListener('keydown', (e) => {
+    const importModal = document.getElementById('importUrlModal');
+    if (importModal && importModal.style.display !== 'none') {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeImportUrlModal(); }
+      return;
+    }
     if (e.key === 'F5' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (state.activeSection === 'trending') {
         e.preventDefault();
@@ -772,6 +825,8 @@ function setNavSection(section) {
     if (sortControlWrap) sortControlWrap.style.display = 'none';
     if (topPageSizeWrap) topPageSizeWrap.style.display = 'none';
     if (btnRefreshFolders) btnRefreshFolders.style.display = 'none';
+    const _bimp2 = document.getElementById('btnImportUrl'); if (_bimp2) _bimp2.style.display = 'none';
+    const _bimp = document.getElementById('btnImportUrl'); if (_bimp) _bimp.style.display = 'none';
     if (selectionActionBar) selectionActionBar.style.display = 'none';
     if (isFilaments) {
       if (currentViewTitle) currentViewTitle.textContent = 'Filamentos';
@@ -819,6 +874,7 @@ function setNavSection(section) {
   }
   if (btnRefreshFolders) {
     btnRefreshFolders.style.display = state.folders.length > 0 ? 'inline-flex' : 'none';
+    const _bi = document.getElementById('btnImportUrl'); if (_bi) _bi.style.display = state.folders.length > 0 ? 'inline-flex' : 'none';
   }
   if (state.models.length === 0) {
     if (dropZone) dropZone.style.display = 'block';
@@ -925,6 +981,7 @@ function setupDragAndDrop() {
   });
 
   window.addEventListener('drop', async (e) => {
+    if (moveDrag) { e.preventDefault(); return; }
     if (moveDrag || !e.dataTransfer) return;
     // Os caminhos são lidos antes de qualquer espera: depois do evento a lista fica vazia
     const paths = Array.from(e.dataTransfer.files)
@@ -1732,6 +1789,8 @@ let isRefreshingFolders = false;
  * Re-escaneia incrementalmente todas as pastas conectadas para detectar novos arquivos
  * ou arquivos removidos/atualizados sem perder miniaturas já carregadas nem filtros ativos.
  */
+async function refreshLibrary() { return refreshConnectedFolders(); }
+
 async function refreshConnectedFolders() {
   if (isRefreshingFolders) return;
   if (state.folders.length === 0 && state.missingFolders.length === 0) {
@@ -1880,6 +1939,8 @@ async function refreshConnectedFolders() {
     }
 
     applyModelLinks(state.models);
+  await dbSync.importLegacyIfNeeded();
+  await dbSync.hydrateModels(state.models);
 
     if (totalAdded > 0 || totalRemoved > 0 || totalUpdated > 0) {
       state.models.sort((a, b) => compareModelNames(a.name, b.name));
@@ -1967,6 +2028,7 @@ async function removeFolder(folderId) {
 
   // Remover do IndexedDB
   await removeFolderFromDB(folderId);
+  dbSync.deleteFolder(folderId);
 
   // Se o modelo ativo no modal pertencia a essa pasta, fechar modal
   if (state.activeModel && state.activeModel.folderId === folderId) {
@@ -2428,6 +2490,7 @@ function updateStatsBadge() {
   }
   if (btnRefreshFolders) {
     btnRefreshFolders.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
+    const _bi2 = document.getElementById('btnImportUrl'); if (_bi2) _bi2.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
   }
   if (btnNewCategory) {
     btnNewCategory.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
@@ -2564,6 +2627,7 @@ async function renameModelFile(model, newBaseName) {
 
   // Migrar miniatura e capa escolhida para a nova chave no IndexedDB
   if (model.thumbnailUrl) {
+    dbSync.upsertModel(model);
     saveCachedThumbnail(getModelCacheKey(model), {
       thumbnailUrl: model.thumbnailUrl,
       defaultThumbnailUrl: model.defaultThumbnailUrl || model.thumbnailUrl,
@@ -4269,11 +4333,199 @@ function moveSelectedModels() {
   if (selected.length > 0) openMovePicker(selected);
 }
 
+
+// ---------- Importar por URL (Printables / MakerWorld) ----------
+const importUrlState = { options: null, selected: new Set(), loading: false };
+
+function getImportEls() {
+  return {
+    modal: document.getElementById('importUrlModal'),
+    input: document.getElementById('importUrlInput'),
+    btnFetch: document.getElementById('btnFetchImportOptions'),
+    btnClose: document.getElementById('btnCloseImportUrlModal'),
+    btnCancel: document.getElementById('btnCancelImportUrl'),
+    btnConfirm: document.getElementById('btnConfirmImportUrl'),
+    backdrop: document.getElementById('importUrlModalBackdrop'),
+    list: document.getElementById('importFilesList'),
+    label: document.getElementById('importFilesLabel'),
+    meta: document.getElementById('importUrlMeta'),
+    status: document.getElementById('importUrlStatus'),
+    dest: document.getElementById('importDestFolder'),
+    sub: document.getElementById('importDestSub'),
+    token: document.getElementById('makerworldTokenInput'),
+  };
+}
+
+function setImportStatus(msg, type) {
+  const { status } = getImportEls();
+  if (!status) return;
+  status.textContent = msg || '';
+  status.className = 'import-url-status ' + (type || '');
+}
+
+function openImportUrlModal() {
+  const el = getImportEls();
+  if (!el.modal) return;
+  importUrlState.options = null;
+  importUrlState.selected = new Set();
+  if (el.input) el.input.value = '';
+  if (el.list) { el.list.innerHTML = ''; el.list.style.display = 'none'; }
+  if (el.label) el.label.style.display = 'none';
+  if (el.meta) { el.meta.style.display = 'none'; el.meta.textContent = ''; }
+  if (el.sub) el.sub.value = '';
+  if (el.btnConfirm) el.btnConfirm.disabled = true;
+  setImportStatus('', '');
+  // populate folders
+  if (el.dest) {
+    el.dest.innerHTML = '';
+    const folders = state.folders || [];
+    if (!folders.length) {
+      const opt = document.createElement('option');
+      opt.value = ''; opt.textContent = 'Nenhuma pasta conectada  conecte uma pasta primeiro';
+      el.dest.appendChild(opt);
+    } else {
+      for (const f of folders) {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = f.name + (f.diskPath ? '' : ' (caminho n�o encontrado)');
+        if (state.activeFolderId && f.id === state.activeFolderId) opt.selected = true;
+        el.dest.appendChild(opt);
+      }
+    }
+  }
+  // load saved token hint
+  if (el.token && dbApi.dbGetSettings) {
+    dbApi.dbGetSettings().then((settings) => {
+      if (settings && settings.makerworld_token) el.token.placeholder = 'Token salvo (deixe vazio para manter)';
+    }).catch(() => {});
+  }
+  el.modal.style.display = 'flex';
+  el.input?.focus();
+}
+
+function closeImportUrlModal() {
+  const { modal } = getImportEls();
+  if (modal) modal.style.display = 'none';
+}
+
+function renderImportOptions() {
+  const { list, label, meta, btnConfirm } = getImportEls();
+  const opts = importUrlState.options;
+  if (!list || !opts) return;
+  list.innerHTML = '';
+  const files = opts.files || [];
+  if (label) label.style.display = files.length ? 'block' : 'none';
+  list.style.display = files.length ? 'block' : 'none';
+  if (meta) {
+    meta.style.display = 'block';
+    meta.textContent = (opts.source || 'fonte') + ' · ' + (opts.title || '') + ' · ' + files.length + ' arquivo(s)';
+  }
+  files.forEach((file, idx) => {
+    const row = document.createElement('div');
+    row.className = 'import-file-row';
+    const checked = importUrlState.selected.has(String(file.id));
+    const safeName = escapeHtml(file.name || 'arquivo');
+    const safeType = escapeHtml(file.typeName || '');
+    const preview = file.previewUrl ? '<img class="import-file-preview" src="' + escapeHtml(file.previewUrl) + '" alt="" loading="lazy">' : '<div class="import-file-preview"></div>';
+    row.innerHTML = '<label>' +
+      '<input type="checkbox" class="import-file-check" data-idx="' + idx + '" ' + (checked ? 'checked' : '') + '>' +
+      preview +
+      '<span class="import-file-name" title="' + safeName + '">' + safeName + '</span>' +
+      '<span class="import-file-tag">' + safeType + '</span>' +
+    '</label>';
+    row.querySelector('input').addEventListener('change', (e) => {
+      const id = String(files[idx].id);
+      if (e.target.checked) importUrlState.selected.add(id);
+      else importUrlState.selected.delete(id);
+      if (btnConfirm) btnConfirm.disabled = importUrlState.selected.size === 0;
+    });
+    list.appendChild(row);
+  });
+  if (btnConfirm) btnConfirm.disabled = importUrlState.selected.size === 0;
+}
+
+async function fetchImportOptions() {
+  const { input, btnFetch, token } = getImportEls();
+  const url = (input?.value || '').trim();
+  if (!url) { setImportStatus('Cole uma URL do Printables ou MakerWorld.', 'error'); return; }
+  // save token if provided
+  const tokenVal = (token?.value || '').trim();
+  if (tokenVal && dbApi.dbSetSetting) {
+    await dbApi.dbSetSetting('makerworld_token', tokenVal);
+    setImportStatus('Token MakerWorld salvo. Buscando arquivos...', '');
+  } else {
+    setImportStatus('Buscando arquivos...', '');
+  }
+  if (btnFetch) { btnFetch.disabled = true; btnFetch.textContent = 'Buscando...'; }
+  try {
+    const opts = await dbApi.importGetOptions(url);
+    importUrlState.options = opts;
+    importUrlState.selected = new Set((opts.files || []).map(f => String(f.id)));
+    renderImportOptions();
+    setImportStatus('Selecione os arquivos para importar.', 'ok');
+  } catch (err) {
+    console.error('Import options error:', err);
+    setImportStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btnFetch) { btnFetch.disabled = false; btnFetch.textContent = 'Buscar arquivos'; }
+  }
+}
+
+async function confirmImportUrl() {
+  const { btnConfirm, dest, sub, input } = getImportEls();
+  const opts = importUrlState.options;
+  if (!opts) { setImportStatus('Busque os arquivos primeiro.', 'error'); return; }
+  const folderId = dest?.value;
+  if (!folderId) { setImportStatus('Escolha uma pasta de destino conectada.', 'error'); return; }
+  const files = (opts.files || []).filter(f => importUrlState.selected.has(String(f.id)));
+  if (!files.length) { setImportStatus('Selecione ao menos um arquivo.', 'error'); return; }
+  if (btnConfirm) { btnConfirm.disabled = true; btnConfirm.textContent = 'Importando...'; }
+  setImportStatus('Baixando ' + files.length + ' arquivo(s)...', '');
+  try {
+    const res = await dbApi.importModelFromUrl({
+      url: (input?.value || '').trim(),
+      folderId,
+      subPath: (sub?.value || '').trim(),
+      files
+    });
+    if (res && res.ok) {
+      setImportStatus('Importado com sucesso: ' + (res.imported || []).map(f => f.name).join(', '), 'ok');
+      showToast((res.imported || []).length + ' arquivo(s) importado(s). Atualizando biblioteca...', 'success');
+      await refreshLibrary();
+      setTimeout(closeImportUrlModal, 800);
+    } else {
+      const errs = (res && res.errors) || [];
+      const okCount = (res && res.imported || []).length;
+      const msg = (okCount ? okCount + ' importado(s). ' : '') + (errs.length ? 'Falhas: ' + errs.map(e => e.name + ': ' + e.message).join('; ') : (res && res.message) || 'Falha na importa��o.');
+      setImportStatus(msg, errs.length ? 'error' : 'ok');
+      if (okCount) { await refreshLibrary(); }
+    }
+  } catch (err) {
+    console.error('Import error:', err);
+    setImportStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btnConfirm) { btnConfirm.disabled = false; btnConfirm.textContent = 'Importar selecionados'; }
+  }
+}
+
+function setupImportUrlFeature() {
+  const { btnFetch, btnClose, btnCancel, btnConfirm, backdrop, input } = getImportEls();
+  const btnOpen = document.getElementById('btnImportUrl');
+  if (btnOpen) btnOpen.addEventListener('click', openImportUrlModal);
+  if (btnFetch) btnFetch.addEventListener('click', fetchImportOptions);
+  if (btnClose) btnClose.addEventListener('click', closeImportUrlModal);
+  if (btnCancel) btnCancel.addEventListener('click', closeImportUrlModal);
+  if (backdrop) backdrop.addEventListener('click', closeImportUrlModal);
+  if (btnConfirm) btnConfirm.addEventListener('click', confirmImportUrl);
+  if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fetchImportOptions(); } });
+}
 function setupMoveFeature() {
   document.body.classList.add('can-move');
 
   if (btnModalMove) btnModalMove.addEventListener('click', moveModalItem);
   if (btnMoveSelection) btnMoveSelection.addEventListener('click', moveSelectedModels);
+  const btnFavoriteSelection = document.getElementById('btnFavoriteSelection');
+  if (btnFavoriteSelection) btnFavoriteSelection.addEventListener('click', favoriteSelectedModels);
 
   const on = (id, fn) => {
     const el = document.getElementById(id);

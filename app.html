@@ -766,6 +766,54 @@
     </div>
   </div>
 
+
+  <!-- Modal: Importar por URL -->
+  <div class="modal" id="importUrlModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="importUrlModalTitle">
+    <div class="modal-backdrop" id="importUrlModalBackdrop"></div>
+    <div class="edit-card-dialog import-url-dialog">
+      <div class="edit-card-head">
+        <div class="edit-card-head-text">
+          <h3 class="edit-card-title" id="importUrlModalTitle">Importar modelo por URL</h3>
+          <p class="edit-card-sub">Cole um link do Printables ou MakerWorld, escolha os arquivos e a pasta de destino.</p>
+        </div>
+        <button class="edit-card-close" id="btnCloseImportUrlModal" type="button" title="Fechar (Esc)" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="edit-card-body">
+        <label class="edit-card-label" for="importUrlInput">URL do modelo</label>
+        <div class="import-url-row">
+          <input type="url" id="importUrlInput" class="edit-card-name-input" placeholder="https://www.printables.com/model/... ou https://makerworld.com/..." autocomplete="off" spellcheck="false">
+          <button type="button" class="btn btn-primary" id="btnFetchImportOptions">Buscar arquivos</button>
+        </div>
+        <p class="edit-card-hint" id="importUrlHint">Suporta Printables e MakerWorld. Para MakerWorld, configure o token em Configura��es.</p>
+
+        <div class="import-url-meta" id="importUrlMeta" style="display:none;"></div>
+
+        <label class="edit-card-label" id="importFilesLabel" style="display:none;">Arquivos encontrados</label>
+        <div class="import-files-list" id="importFilesList" style="display:none;"></div>
+
+        <div class="import-dest-grid">
+          <div>
+            <label class="edit-card-label" for="importDestFolder">Pasta de destino</label>
+            <select id="importDestFolder" class="edit-card-name-input"></select>
+          </div>
+          <div>
+            <label class="edit-card-label" for="importDestSub">Subpasta (opcional)</label>
+            <input type="text" id="importDestSub" class="edit-card-name-input" placeholder="ex.: minis/dragons" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+
+        <label class="edit-card-label" for="makerworldTokenInput">Token MakerWorld/Bambu (opcional)</label>
+        <input type="password" id="makerworldTokenInput" class="edit-card-name-input" placeholder="Cole o token para habilitar downloads do MakerWorld" autocomplete="off" spellcheck="false">
+        <p class="edit-card-hint">O token � salvo localmente no SQLite (userData). Necess�rio apenas para MakerWorld.</p>
+
+        <div class="import-url-status" id="importUrlStatus" aria-live="polite"></div>
+      </div>
+      <div class="edit-card-foot">
+        <button type="button" class="btn-move-new" id="btnCancelImportUrl">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmImportUrl" disabled>Importar selecionados</button>
+      </div>
+    </div>
+  </div>
   <!-- Modal: Editar Card (Nome + Foto de Capa) -->
   <div class="modal edit-card-modal" id="editCardModal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="editCardModalTitle">
     <div class="modal-backdrop" id="editCardModalBackdrop"></div>

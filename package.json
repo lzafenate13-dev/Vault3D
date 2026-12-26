@@ -1,6 +1,6 @@
 {
   "name": "vault3d",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "Visualizador e Gerenciador 3D para Impressão 3D (STL e 3MF)",
   "main": "main.js",
   "scripts": {
@@ -13,7 +13,12 @@
     "test:smoke": "node --test --test-concurrency=1 \"tests/smoke/*.smoke.mjs\"",
     "release": "node scripts/release.mjs",
     "release:minor": "node scripts/release.mjs minor",
-    "release:major": "node scripts/release.mjs major"
+    "release:major": "node scripts/release.mjs major",
+    "db:init": "node scripts/db-init.mjs",
+    "db:init:bun": "bun scripts/db-init.mjs",
+    "prebuild": "node scripts/db-init.mjs",
+    "predist": "node scripts/db-init.mjs",
+    "predist:win": "node scripts/db-init.mjs"
   },
   "keywords": [
     "3d",
@@ -27,7 +32,8 @@
   "author": "Paulo Siqueira",
   "license": "MIT",
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "@supabase/supabase-js": "2.48.1",

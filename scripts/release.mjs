@@ -235,6 +235,9 @@ function main() {
     writeFileSync(path.join(ROOT, file), updated[file]);
   }
 
+  // Atualiza o schema/arquivo template do SQLite antes do release
+  run(process.execPath, ['scripts/db-init.mjs']);
+
   if (!opts.skipTests) runNpm(['test']);
 
   git(['add', ...VERSION_FILES]);

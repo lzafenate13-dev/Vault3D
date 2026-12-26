@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.7',
+    date: '2026-12-25',
+    title: 'Banco local, importação por URL e ações em lote',
+    items: [
+      { icon: 'settings', title: 'Banco SQLite local', text: 'Metadados da biblioteca agora ficam em um banco SQLite local, com migração automática dos dados antigos do navegador.' },
+      { icon: 'link', title: 'Importar por URL', text: 'Novo botão para importar modelos direto de links do Printables e MakerWorld para uma pasta conectada.' },
+      { icon: 'star', title: 'Ações em lote', text: 'A seleção múltipla agora permite favoritar vários modelos de uma vez; arrastar cards para pastas ficou mais seguro.' }
+    ]
+  },
+  {
     version: '1.7.6',
     date: '2026-12-24',
     title: 'Atualização',
