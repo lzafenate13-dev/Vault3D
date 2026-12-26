@@ -825,7 +825,6 @@ function setNavSection(section) {
     if (sortControlWrap) sortControlWrap.style.display = 'none';
     if (topPageSizeWrap) topPageSizeWrap.style.display = 'none';
     if (btnRefreshFolders) btnRefreshFolders.style.display = 'none';
-    const _bimp2 = document.getElementById('btnImportUrl'); if (_bimp2) _bimp2.style.display = 'none';
     const _bimp = document.getElementById('btnImportUrl'); if (_bimp) _bimp.style.display = 'none';
     if (selectionActionBar) selectionActionBar.style.display = 'none';
     if (isFilaments) {
@@ -844,6 +843,7 @@ function setNavSection(section) {
     if (currentViewTitle) currentViewTitle.textContent = 'Configurações';
     if (shellSubtitle) shellSubtitle.textContent = 'Ajustes do Vault3D neste computador.';
     refreshSlicerSettings();
+    refreshDatabaseSettings();
     return;
   }
 
@@ -874,8 +874,9 @@ function setNavSection(section) {
   }
   if (btnRefreshFolders) {
     btnRefreshFolders.style.display = state.folders.length > 0 ? 'inline-flex' : 'none';
-    const _bi = document.getElementById('btnImportUrl'); if (_bi) _bi.style.display = state.folders.length > 0 ? 'inline-flex' : 'none';
   }
+  const _bi = document.getElementById('btnImportUrl');
+  if (_bi) _bi.style.display = 'inline-flex';
   if (state.models.length === 0) {
     if (dropZone) dropZone.style.display = 'block';
     if (galleryContainer) galleryContainer.style.display = 'none';
@@ -2490,8 +2491,9 @@ function updateStatsBadge() {
   }
   if (btnRefreshFolders) {
     btnRefreshFolders.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
-    const _bi2 = document.getElementById('btnImportUrl'); if (_bi2) _bi2.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
   }
+  const _bi2 = document.getElementById('btnImportUrl');
+  if (_bi2) _bi2.style.display = !isOffLibrarySection() ? 'inline-flex' : 'none';
   if (btnNewCategory) {
     btnNewCategory.style.display = (foldersCount > 0 && !isOffLibrarySection()) ? 'inline-flex' : 'none';
   }
@@ -4518,7 +4520,100 @@ function setupImportUrlFeature() {
   if (backdrop) backdrop.addEventListener('click', closeImportUrlModal);
   if (btnConfirm) btnConfirm.addEventListener('click', confirmImportUrl);
   if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fetchImportOptions(); } });
+
+  const btnOpenFromSettings = document.getElementById('btnOpenImportUrlFromSettings');
+  if (btnOpenFromSettings) btnOpenFromSettings.addEventListener('click', openImportUrlModal);
+  const btnSaveToken = document.getElementById('btnSaveMakerworldToken');
+  if (btnSaveToken) btnSaveToken.addEventListener('click', saveSettingsMakerworldToken);
+  const btnOpenDbFolder = document.getElementById('btnOpenDbFolder');
+  if (btnOpenDbFolder) btnOpenDbFolder.addEventListener('click', openDatabaseFolder);
+  const btnExportDb = document.getElementById('btnExportDbSnapshot');
+  if (btnExportDb) btnExportDb.addEventListener('click', exportDatabaseSnapshot);
 }
+
+async function refreshDatabaseSettings() {
+  const box = document.getElementById('dbStatusBox');
+  const tokenInput = document.getElementById('settingsMakerworldToken');
+  const tokenHint = document.getElementById('settingsTokenHint');
+  if (!dbApi.dbGetInfo) {
+    if (box) box.textContent = 'Banco SQLite indisponível nesta execução.';
+    return;
+  }
+  try {
+    const info = await dbApi.dbGetInfo();
+    const settings = dbApi.dbGetSettings ? await dbApi.dbGetSettings() : {};
+    if (box) {
+      if (info && info.ok) {
+        const histCount = dbApi.dbListImportHistory ? (await dbApi.dbListImportHistory(200)).length : 0;
+        box.innerHTML = '<strong>SQLite ativo</strong> · schema v' + escapeHtml(String(info.schemaVersion ?? '?'))
+          + ' · ' + escapeHtml(String(info.modelCount ?? 0)) + ' modelo(s), '
+          + escapeHtml(String(info.folderCount ?? 0)) + ' pasta(s), '
+          + escapeHtml(String(histCount)) + ' importação(ões)<br>'
+          + '<span class="db-path">' + escapeHtml(info.path || '') + '</span>';
+      } else {
+        box.textContent = 'Banco SQLite não iniciou: ' + ((info && info.reason) || 'erro desconhecido');
+      }
+    }
+    if (tokenHint) {
+      tokenHint.textContent = settings && settings.makerworld_token
+        ? 'Token MakerWorld salvo no SQLite. Deixe o campo vazio para manter o atual.'
+        : 'Nenhum token salvo. Necessário apenas para importar modelos do MakerWorld.';
+    }
+    if (tokenInput) tokenInput.value = '';
+  } catch (err) {
+    if (box) box.textContent = 'Erro ao consultar banco SQLite: ' + (err && err.message ? err.message : String(err));
+  }
+}
+
+async function saveSettingsMakerworldToken() {
+  const input = document.getElementById('settingsMakerworldToken');
+  const hint = document.getElementById('settingsTokenHint');
+  const value = (input?.value || '').trim();
+  if (!value) {
+    if (hint) hint.textContent = 'Informe um token para salvar ou deixe vazio para manter o atual.';
+    return;
+  }
+  try {
+    await dbApi.dbSetSetting('makerworld_token', value);
+    if (input) input.value = '';
+    showToast('Token MakerWorld salvo no SQLite.', 'success');
+    await refreshDatabaseSettings();
+  } catch (err) {
+    if (hint) hint.textContent = 'Erro ao salvar token: ' + (err && err.message ? err.message : String(err));
+  }
+}
+
+async function openDatabaseFolder() {
+  try {
+    const info = await dbApi.dbGetInfo?.();
+    const dir = info?.path ? info.path.replace(/[\\/][^\\/]+$/, '') : null;
+    if (!dir || !dbApi.openInExplorer) { showToast('Não foi possível localizar a pasta do banco.', 'error'); return; }
+    await dbApi.openInExplorer(dir);
+  } catch (err) {
+    showToast('Erro ao abrir pasta do banco: ' + (err && err.message ? err.message : String(err)), 'error');
+  }
+}
+
+async function exportDatabaseSnapshot() {
+  try {
+    const snap = await dbApi.dbExportSnapshot?.();
+    if (!snap) { showToast('Não foi possível exportar o banco.', 'error'); return; }
+    const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vault3d-db-snapshot.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Cópia do banco exportada em JSON.', 'success');
+  } catch (err) {
+    showToast('Erro ao exportar banco: ' + (err && err.message ? err.message : String(err)), 'error');
+  }
+}
+
+window.refreshDatabaseSettings = refreshDatabaseSettings;
 function setupMoveFeature() {
   document.body.classList.add('can-move');
 

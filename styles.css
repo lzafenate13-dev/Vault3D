@@ -3611,3 +3611,13 @@ body.dashboard-body {
 .import-url-status.error { color:#ff8a8a; }
 .import-url-status.ok { color:#7ee2a0; }
 @media (max-width: 720px){ .import-url-row{flex-direction:column;} .import-dest-grid{grid-template-columns:1fr;} }
+
+/* SQLite status + token settings */
+.db-status-box { margin:14px 0; padding:12px 14px; border-radius:10px; background:rgba(122,162,255,.08); border:1px solid rgba(122,162,255,.18); font-size:12px; line-height:1.6; color:var(--text,#e8ecf5); }
+.db-status-box strong { color:#7ee2a0; }
+.db-status-box .db-path { display:block; margin-top:4px; font-family:ui-monospace,Consolas,monospace; font-size:11px; color:var(--text-muted,#aab); word-break:break-all; }
+.db-settings-row { display:flex; align-items:flex-end; gap:12px; margin:12px 0; }
+.db-settings-row > div { flex:1; }
+.db-settings-row .btn { white-space:nowrap; }
+.db-settings-actions { display:flex; flex-wrap:wrap; gap:8px; }
+@media (max-width: 720px){ .db-settings-row{flex-direction:column; align-items:stretch;} }

@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.8',
+    date: '2026-12-26',
+    title: 'Importação por URL e banco SQLite visíveis',
+    items: [
+      { icon: 'star', title: 'Importação por URL e banco SQLite visíveis', text: 'Botão Importar URL na biblioteca, token MakerWorld e status do banco SQLite em Configurações.' }
+    ]
+  },
+  {
     version: '1.7.7',
     date: '2026-12-25',
     title: 'Banco local, importação por URL e ações em lote',

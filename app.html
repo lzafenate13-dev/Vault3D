@@ -311,6 +311,14 @@
               <span>Atualizar</span>
             </button>
 
+            <button class="btn-refresh-folders" id="btnImportUrl" type="button" title="Importar modelo por URL (Printables / MakerWorld)" style="display: none;">
+              <svg class="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+              <span>Importar URL</span>
+            </button>
+
             <!-- Filtro de Formatos -->
             <div class="sidebar-format-group format-filter" id="formatFilterGroup" role="group" aria-label="Filtrar por formato">
               <button class="sidebar-format-btn active pill-btn" data-filter="all" type="button">Todos</button>
@@ -528,6 +536,32 @@
             <ul class="slicer-list" id="slicerSettingsList" role="radiogroup" aria-label="Fatiador padrão"></ul>
             <div class="settings-card-foot">
               <button type="button" class="btn-move-new" id="btnAddCustomSlicer">+ Adicionar outro fatiador</button>
+            </div>
+          </section>
+
+          <section class="settings-card" id="settingsDatabase" aria-labelledby="settingsDatabaseTitle">
+            <div class="settings-card-head">
+              <span class="settings-card-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+              </span>
+              <div class="settings-card-text">
+                <h3 class="settings-card-title" id="settingsDatabaseTitle">Banco local (SQLite) e importa&ccedil;&atilde;o por URL</h3>
+                <p class="settings-card-sub">Favoritos, links, pastas e configura&ccedil;&otilde;es ficam no arquivo <code>vault3d.db</code> na pasta de dados do app. O token do MakerWorld tamb&eacute;m &eacute; salvo ali.</p>
+              </div>
+            </div>
+            <div class="db-status-box" id="dbStatusBox">Consultando banco SQLite...</div>
+            <div class="db-settings-row">
+              <div>
+                <label class="edit-card-label" for="settingsMakerworldToken">Token MakerWorld / Bambu</label>
+                <input type="password" id="settingsMakerworldToken" class="edit-card-name-input" placeholder="Cole o token para baixar do MakerWorld" autocomplete="off" spellcheck="false">
+                <p class="edit-card-hint" id="settingsTokenHint">Necess&aacute;rio apenas para importar modelos do MakerWorld.</p>
+              </div>
+              <button type="button" class="btn btn-primary" id="btnSaveMakerworldToken">Salvar token</button>
+            </div>
+            <div class="settings-card-foot db-settings-actions">
+              <button type="button" class="btn-move-new" id="btnOpenImportUrlFromSettings">Importar modelo por URL</button>
+              <button type="button" class="btn-move-new" id="btnOpenDbFolder">Abrir pasta do banco</button>
+              <button type="button" class="btn-move-new" id="btnExportDbSnapshot">Exportar c&oacute;pia do banco (JSON)</button>
             </div>
           </section>
         </div>
