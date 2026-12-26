@@ -554,12 +554,32 @@
               <div>
                 <label class="edit-card-label" for="settingsMakerworldToken">Token MakerWorld / Bambu</label>
                 <input type="password" id="settingsMakerworldToken" class="edit-card-name-input" placeholder="Cole o token para baixar do MakerWorld" autocomplete="off" spellcheck="false">
-                <p class="edit-card-hint" id="settingsTokenHint">Necessário para baixar modelos do MakerWorld: copie o cookie "token" de makerworld.com (F12 → Aplicativo → Cookies) após entrar. Veja o passo a passo no README.</p>
+                <p class="edit-card-hint" id="settingsTokenHint">Necessário para baixar modelos do MakerWorld: use o login abaixo ou copie o cookie "token" de makerworld.com (F12 → Aplicativo → Cookies). Veja o README.</p>
               </div>
               <div class="db-settings-actions">
                 <button type="button" class="btn btn-primary" id="btnSaveMakerworldToken">Salvar token</button>
                 <button type="button" class="btn-move-new" id="btnTestMakerworldToken">Testar token</button>
               </div>
+            </div>
+            <div class="db-login-box" id="bambuLoginBox">
+              <div class="db-login-head">
+                <strong>Entrar com conta Bambu Lab (recomendado)</strong>
+                <span>Recebe um token v&aacute;lido direto da Bambu Cloud e salva no SQLite, sem precisar copiar cookies.</span>
+              </div>
+              <div class="db-login-grid">
+                <input type="email" id="bambuLoginEmail" class="edit-card-name-input" placeholder="E-mail da conta Bambu Lab" autocomplete="username" spellcheck="false">
+                <input type="password" id="bambuLoginPassword" class="edit-card-name-input" placeholder="Senha (opcional; vazio envia s&oacute; o c&oacute;digo)" autocomplete="current-password">
+                <select id="bambuLoginRegion" class="edit-card-name-input" aria-label="Regi&atilde;o da conta Bambu Lab">
+                  <option value="global">Regi&atilde;o global (bambulab.com)</option>
+                  <option value="china">Regi&atilde;o China (bambulab.cn)</option>
+                </select>
+                <button type="button" class="btn btn-primary" id="btnBambuLoginStart">Enviar c&oacute;digo / Entrar</button>
+              </div>
+              <div class="db-login-grid" id="bambuLoginCodeRow" style="display: none;">
+                <input type="text" id="bambuLoginCode" class="edit-card-name-input" inputmode="numeric" maxlength="8" placeholder="C&oacute;digo de 6 d&iacute;gitos enviado por e-mail" autocomplete="one-time-code">
+                <button type="button" class="btn btn-primary" id="btnBambuLoginVerify">Confirmar c&oacute;digo</button>
+              </div>
+              <p class="edit-card-hint" id="bambuLoginHint"></p>
             </div>
             <div class="settings-card-foot db-settings-actions">
               <button type="button" class="btn-move-new" id="btnOpenImportUrlFromSettings">Importar modelo por URL</button>
@@ -821,7 +841,7 @@
           <input type="url" id="importUrlInput" class="edit-card-name-input" placeholder="https://www.printables.com/model/... ou https://makerworld.com/..." autocomplete="off" spellcheck="false">
           <button type="button" class="btn btn-primary" id="btnFetchImportOptions">Buscar arquivos</button>
         </div>
-        <p class="edit-card-hint" id="importUrlHint">Suporta Printables e MakerWorld. Buscar arquivos não exige token; para baixar do MakerWorld, copie o cookie "token" de makerworld.com e salve em Configurações (veja o README).</p>
+        <p class="edit-card-hint" id="importUrlHint">Suporta Printables e MakerWorld. Buscar arquivos não exige token; para baixar do MakerWorld, entre com sua conta em Configurações → Banco local (SQLite) → Entrar com conta Bambu Lab (veja o README).</p>
 
         <div class="import-url-meta" id="importUrlMeta" style="display:none;"></div>
 

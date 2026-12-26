@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.12',
+    date: '2026-12-26',
+    title: 'Login Bambu Lab embutido para downloads do MakerWorld',
+    items: [
+      { icon: 'shield', title: 'Login com conta Bambu Lab no app', text: 'Em Configurações → Banco local (SQLite), entre com e-mail + código (ou senha) e o Vault3D obtém e valida o token automaticamente, sem depender de cookies do navegador.' },
+      { icon: 'settings', title: 'Download do MakerWorld mais confiável', text: 'O download usa primeiro o endpoint iot-service com Bearer e tenta as regiões global e China antes de reportar erro.' },
+      { icon: 'offline', title: 'Orientação atualizada', text: 'O README e as mensagens do app explicam quais cookies servem (token) e quais não servem (__cf_bm, bbl_csrf_token, mall_token, TAconsentID).' }
+    ]
+  },
+  {
     version: '1.7.11',
     date: '2026-12-26',
     title: 'Teste de token MakerWorld no app',

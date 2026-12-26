@@ -252,7 +252,7 @@ function extractMakerWorldProfileId(url) {
   return m ? m[1] : null;
 }
 
-const MAKERWORLD_TOKEN_HINT = 'Copie o valor do cookie "token" de makerworld.com após entrar com sua conta Bambu Lab (F12 → Aplicativo → Cookies → token) e salve em Configurações → Banco local (SQLite). Veja o passo a passo no README.';
+const MAKERWORLD_TOKEN_HINT = 'A forma mais confiável é entrar com sua conta em Configurações → Banco local (SQLite) → "Entrar com conta Bambu Lab" (e-mail + código). Se preferir o navegador, copie o cookie "token" de makerworld.com/bambulab.com ou o valor de "Bearer ..." no cabeçalho Authorization da aba Rede; os cookies __cf_bm, bbl_csrf_token, mall_token e TAconsentID não servem. Veja o README.';
 
 function makerworldAuthError(res) {
   if (res.status === 401 || res.status === 403) {
@@ -308,37 +308,49 @@ async function makerworldDownloadUrl(modelId, profileId, instanceId) {
   const token = (vaultDb.getSetting('makerworld_token') || '').trim();
   if (!token) throw new Error('Baixar do MakerWorld exige o token da conta Bambu Lab (buscar arquivos funciona sem token). ' + MAKERWORLD_TOKEN_HINT);
   const headers = { 'Authorization': 'Bearer ' + token, 'User-Agent': 'Vault3D' };
+  const region = vaultDb.getSetting('makerworld_region') || '';
+  const hosts = region === 'china'
+    ? ['https://api.bambulab.cn', 'https://api.bambulab.com']
+    : ['https://api.bambulab.com', 'https://api.bambulab.cn'];
 
-  // Endpoint atual: /design-service/instance/{instanceId}/f3mf?type=download
-  // Um 403 aqui pode acontecer mesmo com token válido (mudança da API), então tentamos o fallback antes de erro.
-  let firstStatus = null;
-  if (instanceId && instanceId !== profileId) {
-    const res = await fetch('https://api.bambulab.com/v1/design-service/instance/' + encodeURIComponent(instanceId) + '/f3mf?type=download', {
+  // Endpoint principal: aceita o Bearer da conta Bambu Cloud e devolve a URL assinada do 3MF.
+  let authStatus = null;
+  for (const host of hosts) {
+    const res = await fetch(host + '/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId), {
       headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
     });
-    if (!res.ok) {
-      firstStatus = res.status;
-    } else {
-      const payload = (await res.json()).data || {};
+    if (res.ok) {
+      const data = await res.json();
+      const payload = data.data || data;
       const direct = payload.url || payload.downloadUrl || payload.download_url;
       if (direct) return direct;
+      for (const item of (payload.files || [])) {
+        const u = item.url || item.downloadUrl || item.download_url;
+        if (u) return u;
+      }
+    } else if (res.status !== 401 && res.status !== 403) {
+      throw new Error('MakerWorld/Bambu Cloud respondeu HTTP ' + res.status + ' ao buscar o link de download.');
+    } else {
+      authStatus = res.status;
     }
   }
 
-  // Endpoint legado / fallback: /iot-service/api/user/profile/{profileId}?model_id={modelId}
-  const res = await fetch('https://api.bambulab.com/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId), {
-    headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
-  });
-  if (!res.ok) makerworldAuthError(res);
-  const data = await res.json();
-  const payload = data.data || data;
-  const direct = payload.url || payload.downloadUrl || payload.download_url;
-  if (direct) return direct;
-  for (const item of (payload.files || [])) {
-    const u = item.url || item.downloadUrl || item.download_url;
-    if (u) return u;
+  // Fallback: /design-service/instance/{instanceId}/f3mf?type=download
+  // Pode responder 403 mesmo com token válido (exige cookie de sessão web), por isso é tentado por último.
+  if (instanceId && instanceId !== profileId) {
+    for (const host of hosts) {
+      const alt = await fetch(host + '/v1/design-service/instance/' + encodeURIComponent(instanceId) + '/f3mf?type=download', {
+        headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
+      });
+      if (alt.ok) {
+        const payload = (await alt.json()).data || {};
+        const direct = payload.url || payload.downloadUrl || payload.download_url;
+        if (direct) return direct;
+      }
+    }
   }
-  throw new Error('A MakerWorld não retornou URL de download para este arquivo. Verifique se o token pertence à conta Bambu Lab e tente novamente.');
+
+  makerworldAuthError({ status: authStatus || 401 });
 }
 
 function extractPrintablesModelId(url) {
@@ -498,8 +510,94 @@ async function testMakerworldToken(candidate) {
   return {
     ok: false,
     status: lastStatus,
-    message: 'Token recusado pela Bambu Lab (HTTP ' + (lastStatus || 'erro de rede') + '). Ele pode estar expirado ou ser o cookie errado: copie o valor do cookie "token" de makerworld.com logo após entrar (não o refreshToken) e salve novamente.'
+    message: 'Token recusado pela Bambu Lab (HTTP ' + (lastStatus || 'erro de rede') + '). ' + MAKERWORLD_TOKEN_HINT
   };
+}
+
+function bambuHost(region) {
+  return String(region) === 'china' ? 'https://api.bambulab.cn' : 'https://api.bambulab.com';
+}
+
+async function bambuLoginRequest(host, endpoint, body) {
+  const res = await fetch(host + endpoint, {
+    method: 'POST',
+    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'Vault3D' },
+    body: JSON.stringify(body),
+    redirect: 'follow'
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text.slice(0, 200) }; }
+  return { status: res.status, ok: res.ok, data, headers: res.headers };
+}
+
+function extractBambuToken(data, headers) {
+  if (data && data.accessToken) return String(data.accessToken).trim();
+  if (data && data.token) return String(data.token).trim();
+  const setCookies = headers && headers.getSetCookie ? headers.getSetCookie() : [];
+  for (const c of setCookies) {
+    const m = /^\s*token=([^;]+)/.exec(c);
+    if (m) { try { return decodeURIComponent(m[1]).trim(); } catch { return m[1].trim(); } }
+  }
+  return '';
+}
+
+async function saveAndVerifyBambuToken(token, fallbackHost) {
+  const validated = await testMakerworldToken(token);
+  if (!validated.ok) return { ok: false, status: validated.status, message: validated.message };
+  vaultDb.setSetting('makerworld_token', String(token).trim());
+  vaultDb.setSetting('makerworld_region', validated.host === 'https://api.bambulab.cn' ? 'china' : 'global');
+  return { ok: true, name: validated.name, uid: validated.uid, host: validated.host, region: validated.host === 'https://api.bambulab.cn' ? 'china' : 'global' };
+}
+
+/** Inicia o login na Bambu Cloud: devolve token direto ou solicita código por e-mail. */
+async function bambuLoginStart(payload) {
+  const email = String(payload && payload.email || '').trim();
+  const password = String(payload && payload.password || '');
+  if (!email) return { ok: false, message: 'Informe o e-mail da conta Bambu Lab.' };
+  const host = bambuHost(payload && payload.region);
+  const region = host === 'https://api.bambulab.cn' ? 'china' : 'global';
+  try {
+    let loginType = 'verifyCode';
+    if (password) {
+      const res = await bambuLoginRequest(host, '/v1/user-service/user/login', { account: email, password, apiError: '' });
+      const token = extractBambuToken(res.data, res.headers);
+      if (res.ok && token) return await saveAndVerifyBambuToken(token, host);
+      loginType = res.data.loginType || (res.data.needs_verification ? 'verifyCode' : '');
+      if (loginType !== 'verifyCode') {
+        if (loginType === 'tfa') {
+          return { ok: false, message: 'Sua conta usa verificação em duas etapas por aplicativo (TOTP). Nesse caso, copie o cookie "token" de makerworld.com após entrar e clique em "Testar token".' };
+        }
+        return { ok: false, message: res.data.error || res.data.message || ('A Bambu Lab recusou o login (HTTP ' + res.status + ').') };
+      }
+    }
+    if (loginType === 'verifyCode') {
+      const codeRes = await bambuLoginRequest(host, '/v1/user-service/user/sendemail/code', { email, type: 'codeLogin' });
+      if (!codeRes.ok) return { ok: false, message: 'Não foi possível enviar o código de verificação (HTTP ' + codeRes.status + ').' };
+      return { ok: true, needsCode: true, email, region, message: 'Código enviado para ' + email + '. Digite o código de 6 dígitos abaixo.' };
+    }
+    return { ok: false, message: 'Não foi possível iniciar o login na Bambu Lab.' };
+  } catch (err) {
+    return { ok: false, message: 'Não foi possível contatar a Bambu Lab: ' + (err && err.message ? err.message : String(err)) };
+  }
+}
+
+/** Confirma o código de 6 dígitos enviado por e-mail e salva o token no SQLite. */
+async function bambuLoginVerify(payload) {
+  const email = String(payload && payload.email || '').trim();
+  const code = String(payload && payload.code || '').trim();
+  if (!email || !code) return { ok: false, message: 'Informe o e-mail e o código recebido.' };
+  const host = bambuHost(payload && payload.region);
+  try {
+    const res = await bambuLoginRequest(host, '/v1/user-service/user/login', { account: email, code });
+    const token = extractBambuToken(res.data, res.headers);
+    if (!res.ok || !token) {
+      return { ok: false, message: res.data.error || res.data.message || ('Código recusado pela Bambu Lab (HTTP ' + res.status + ').') };
+    }
+    return await saveAndVerifyBambuToken(token, host);
+  } catch (err) {
+    return { ok: false, message: 'Não foi possível contatar a Bambu Lab: ' + (err && err.message ? err.message : String(err)) };
+  }
 }
 
 async function getImportOptions(url) {
@@ -534,6 +632,8 @@ ipcMain.handle('db-list-import-history', async (e, limit) => { await dbReady; re
 ipcMain.handle('import-model-from-url', async (e, payload) => { await dbReady; return await importModelFromUrl(payload || {}); });
 ipcMain.handle('import-get-options', async (e, url) => { await dbReady; return await getImportOptions(String(url||'')); });
 ipcMain.handle('import-test-token', async (e, candidate) => { await dbReady; return await testMakerworldToken(candidate); });
+ipcMain.handle('bambu-login-start', async (e, payload) => { await dbReady; return await bambuLoginStart(payload || {}); });
+ipcMain.handle('bambu-login-verify', async (e, payload) => { await dbReady; return await bambuLoginVerify(payload || {}); });
 
 ipcMain.handle('get-app-version', () => {
   return app.getVersion();

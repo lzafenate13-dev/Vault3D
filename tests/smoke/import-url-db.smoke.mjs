@@ -20,7 +20,7 @@ test('Botão Importar URL aparece e abre o modal com campo de token', { timeout:
   await btn.click();
   await window.locator('#importUrlModal').waitFor({ state: 'visible', timeout: 5000 });
   assert.ok(await window.locator('#makerworldTokenInput').isVisible());
-  assert.match(await window.locator('#importUrlHint').textContent(), /cookie "token"/);
+  assert.match(await window.locator('#importUrlHint').textContent(), /Entrar com conta Bambu Lab/);
   assert.match(await window.locator('#importUrlModal .edit-card-hint').last().textContent(), /O token é salvo localmente no SQLite.*Printables não exige token/s);
   assert.doesNotMatch(await window.locator('#importUrlModal').textContent(), /\uFFFD/);
 
@@ -72,7 +72,22 @@ test('Download do MakerWorld sem token falha com instrução do cookie', { timeo
   }), folders[0]);
   assert.equal(res.ok, false);
   assert.equal(res.imported.length, 0);
-  assert.match(res.errors[0].message, /cookie "token"/);
+  assert.match(res.errors[0].message, /Entrar com conta Bambu Lab/);
+});
+
+test('Login embutido na conta Bambu Lab apresenta erro sem gravar token inválido', { timeout: 30000 }, async () => {
+  await window.locator('#bambuLoginBox').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await window.locator('#bambuLoginCodeRow').isVisible(), false);
+  await window.locator('#btnBambuLoginStart').click();
+  assert.match(await window.locator('#bambuLoginHint').textContent(), /Informe o e-mail/);
+
+  await window.locator('#bambuLoginEmail').fill('nao-existe-vault3d@example.invalid');
+  await window.locator('#bambuLoginPassword').fill('senha-invalida-vault3d');
+  await window.locator('#btnBambuLoginStart').click();
+  await window.locator('#bambuLoginHint.db-token-error').waitFor({ state: 'visible', timeout: 15000 });
+  assert.match(await window.locator('#bambuLoginHint').textContent(), /Bambu Lab recusou o login|Incorrect account or password/i);
+  const settings = await window.evaluate(() => window.electronAPI.dbGetSettings());
+  assert.equal(settings.makerworld_token, '');
 });
 
 test('Nenhum erro no console ao abrir importação e configurações', { timeout: 10000 }, () => {

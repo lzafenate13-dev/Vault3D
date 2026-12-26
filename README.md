@@ -49,32 +49,35 @@ No topo da biblioteca, clique em **Importar URL** (ou em **Configurações → I
 
 **Printables não exige token.** Para **baixar** arquivos do **MakerWorld**, a API da Bambu Lab exige o token da sua conta Bambu Cloud (`403 Please log in to download models` sem ele):
 
-### Como conseguir o token no MakerWorld (sem botão "Gerar token")
+### Forma recomendada: entrar com a conta Bambu Lab dentro do Vault3D
 
-Atualmente o site do MakerWorld **não tem mais uma tela para "gerar uma chave de API"** — o token é o *access token* da sessão logada da sua conta Bambu Cloud, criado quando você entra no site. Para copiá-lo:
+Em **Configurações → Banco local (SQLite) e importação por URL → Entrar com conta Bambu Lab (recomendado)**:
 
-1. Abra **https://makerworld.com** no **Chrome ou Edge** e **faça login** com a sua conta **Bambu Lab** (a mesma do Bambu Studio / impressora).
-2. Pressione **F12** para abrir as Ferramentas do Desenvolvedor.
-3. Vá em **Aplicativo** (*Application*) → **Armazenamento** → **Cookies** → **https://makerworld.com**.
-4. Encontre a linha cujo **Nome é `token`** e copie todo o **Valor** (*Cookie Value*). É uma string longa (geralmente começa com `eyJ` ou `AAB_`).
-   - **Alternativa:** na aba **Rede** (*Network*), clique em **Baixar** em qualquer modelo do MakerWorld e copie o texto depois de `Bearer ` no cabeçalho `Authorization` da requisição feita a `api.bambulab.com`.
-   - Não confundir com o *código de acesso da impressora* (número de 8 dígitos mostrado na tela da impressora para a rede local): esse não serve para a API.
-5. No **Vault3D**, cole o token em um destes dois lugares:
-   - **Configurações → Banco local (SQLite) e importação por URL → Token MakerWorld / Bambu** → **Salvar token**; ou
-   - direto no modal **Importar URL → Token MakerWorld/Bambu** (é salvo no SQLite antes de buscar).
-6. Volte ao modal **Importar URL**, busque os arquivos e clique em **Importar selecionados**.
+1. Informe o **e-mail** da conta Bambu Lab e selecione a **região** (`bambulab.com` global ou `bambulab.cn` China).
+2. Informe a **senha** e clique em **Enviar código / Entrar**. Se a conta usa login por Google/Apple ou você prefere não digitar a senha, deixe a senha vazia para receber só o código por e-mail.
+3. A Bambu Lab envia um **código de 6 dígitos** para o seu e-mail. Digite-o no campo que aparece e clique em **Confirmar código**.
+4. O Vault3D valida o token recebido contra a API e o salva no SQLite automaticamente. Volte ao modal **Importar URL**, busque os arquivos e clique em **Importar selecionados**.
 
-> **Segurança:** o token dá acesso à sua conta Bambu Cloud — trate como uma senha e não o compartilhe. Ele fica salvo **apenas localmente** no SQLite (`vault3d.db`, na pasta de dados do Vault3D) e só é enviado ao `api.bambulab.com` como `Authorization: Bearer <token>` para obter o link de download do `.3mf`; o Vault3D não envia o token a nenhum outro servidor. No modal e em Configurações, deixar o campo vazio mantém o token já salvo.
+> Se a sua conta usa **2FA por aplicativo (TOTP)**, o login por código não se aplica: use o método do navegador abaixo.
 
-**Como confirmar se o token é válido:** em **Configurações → Banco local (SQLite)**, clique em **Testar token** (ou salve um novo token — o teste roda automaticamente). O app consulta `/v1/design-user-service/my/preference` na API Bambu Lab e informa *Token válido na conta Bambu Lab* ou *Token recusado (HTTP 401/403)* antes de você tentar baixar.
+### Alternativa: copiar o token do navegador (sem botão "Gerar token")
 
-**Validade e solução de problemas:** o token da Bambu Lab dura cerca de **90 dias** (veja o cookie `expiresIn`). Se o download falhar com `HTTP 401`/`403`, "Token inválido ou expirado" ou "não retornou URL de download":
-- o token foi recusado pela própria API Bambu Lab — ele expirou ou você copiou o cookie errado;
-- confira na aba **Aplicativo → Cookies** se copiou o **Valor** do cookie `token` (não `refreshToken`, não `expiresIn`);
-- garanta que a cópia não tenha espaços ou quebras de linha no início/fim;
-- se ainda falhar, na aba **Rede** do F12 clique em **Baixar** em qualquer modelo e copie exatamente o texto após `Bearer ` no cabeçalho `Authorization` de uma requisição a `api.bambulab.com`;
-- conta da região China (`bambulab.cn`) exige token obtido com login nessa região;
-- repita o login no site e salve o novo token no Vault3D.
+O site do MakerWorld **não tem tela de "gerar chave de API"** — o token é o *access token* da sessão da conta Bambu Cloud:
+
+1. Abra **https://makerworld.com** (ou **https://bambulab.com**) no Chrome/Edge e entre com a conta **Bambu Lab**.
+2. Pressione **F12** → **Aplicativo** (*Application*) → **Cookies** → **https://makerworld.com**.
+3. Copie o **Valor** da linha cujo **Nome é exatamente `token`** (não `__cf_bm`, `bbl_csrf_token`, `mall_token`, `TAconsentID`, `refreshToken` nem `expiresIn`).
+   - **Alternativa mais confiável:** na aba **Rede** (*Network*), clique em **Baixar** em qualquer modelo e copie o texto após `Bearer ` no cabeçalho `Authorization` de uma requisição a `api.bambulab.com`.
+   - Não confundir com o *código de acesso da impressora* (número de 8 dígitos na tela da impressora, usado só na rede local).
+4. Cole em **Configurações → Banco local (SQLite) → Token MakerWorld / Bambu → Salvar token** (ou direto no modal **Importar URL**). O botão **Testar token** confirma na hora se a Bambu Lab aceitou o valor.
+
+> **Segurança:** o token dá acesso à sua conta Bambu Cloud — trate como uma senha e **não o compartilhe** em chats, e-mails ou issues. Se você colou um token em outro lugar, renove-o entrando novamente. Ele fica salvo **apenas localmente** no SQLite (`vault3d.db`, na pasta de dados do Vault3D) e só é enviado a `api.bambulab.com` / `api.bambulab.cn` como `Authorization: Bearer <token>`; o Vault3D não o envia a nenhum outro servidor.
+
+**Validade e solução de problemas:** o token da Bambu Lab dura cerca de **90 dias**. Se **Testar token** ou o download falhar com `HTTP 401`/`403`:
+- a própria API Bambu Lab recusou o token (expirado ou cookie errado) — use o login embutido no app ou copie novamente o cookie `token` / `Bearer `;
+- confira se não há espaços ou quebras de linha no início/fim do valor copiado;
+- conta da região China (`bambulab.cn`) exige login/token dessa região (selecione **Região China** no login do app);
+- se o login do app informar CAPTCHA da Bambu Lab, aguarde algumas horas e tente de novo ou entre no site em um navegador e copie o cookie `token`.
 
 ---
 

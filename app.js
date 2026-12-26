@@ -4549,6 +4549,10 @@ function setupImportUrlFeature() {
   if (btnSaveToken) btnSaveToken.addEventListener('click', saveSettingsMakerworldToken);
   const btnTestToken = document.getElementById('btnTestMakerworldToken');
   if (btnTestToken) btnTestToken.addEventListener('click', testSettingsMakerworldToken);
+  const btnBambuLoginStart = document.getElementById('btnBambuLoginStart');
+  if (btnBambuLoginStart) btnBambuLoginStart.addEventListener('click', bambuLoginStart);
+  const btnBambuLoginVerify = document.getElementById('btnBambuLoginVerify');
+  if (btnBambuLoginVerify) btnBambuLoginVerify.addEventListener('click', bambuLoginVerify);
   const btnOpenDbFolder = document.getElementById('btnOpenDbFolder');
   if (btnOpenDbFolder) btnOpenDbFolder.addEventListener('click', openDatabaseFolder);
   const btnExportDb = document.getElementById('btnExportDbSnapshot');
@@ -4639,6 +4643,80 @@ async function testSettingsMakerworldToken(candidate) {
       hint.textContent = 'Erro ao testar token: ' + (err && err.message ? err.message : String(err));
     }
     return null;
+  }
+}
+
+function setBambuLoginHint(text, kind) {
+  const hint = document.getElementById('bambuLoginHint');
+  if (!hint) return;
+  hint.className = 'edit-card-hint' + (kind ? ' db-token-' + kind : '');
+  hint.textContent = text || '';
+}
+
+function getBambuLoginPayload() {
+  return {
+    email: (document.getElementById('bambuLoginEmail')?.value || '').trim(),
+    password: document.getElementById('bambuLoginPassword')?.value || '',
+    region: document.getElementById('bambuLoginRegion')?.value || 'global'
+  };
+}
+
+async function bambuLoginStart() {
+  const payload = getBambuLoginPayload();
+  const codeRow = document.getElementById('bambuLoginCodeRow');
+  const btn = document.getElementById('btnBambuLoginStart');
+  if (!dbApi.bambuLoginStart) { setBambuLoginHint('Login indisponível nesta execução.', 'error'); return; }
+  if (!payload.email) { setBambuLoginHint('Informe o e-mail da conta Bambu Lab.', 'error'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+  setBambuLoginHint('Consultando a Bambu Lab...');
+  try {
+    const res = await dbApi.bambuLoginStart(payload);
+    if (res && res.ok && res.needsCode) {
+      if (codeRow) codeRow.style.display = 'flex';
+      setBambuLoginHint(res.message || 'Código enviado por e-mail.', 'ok');
+      document.getElementById('bambuLoginCode')?.focus();
+    } else if (res && res.ok) {
+      if (codeRow) codeRow.style.display = 'none';
+      if (document.getElementById('bambuLoginPassword')) document.getElementById('bambuLoginPassword').value = '';
+      setBambuLoginHint('Token válido salvo no SQLite' + (res.name ? ' (' + res.name + ')' : '') + ' — downloads do MakerWorld liberados.', 'ok');
+      showToast('Login Bambu Lab concluído!', 'success');
+      await refreshDatabaseSettings();
+    } else {
+      if (codeRow) codeRow.style.display = 'none';
+      setBambuLoginHint((res && res.message) || 'Não foi possível entrar na conta Bambu Lab.', 'error');
+    }
+  } catch (err) {
+    setBambuLoginHint('Erro ao entrar: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Enviar código / Entrar'; }
+  }
+}
+
+async function bambuLoginVerify() {
+  const payload = getBambuLoginPayload();
+  const code = (document.getElementById('bambuLoginCode')?.value || '').trim();
+  const btn = document.getElementById('btnBambuLoginVerify');
+  if (!dbApi.bambuLoginVerify) { setBambuLoginHint('Login indisponível nesta execução.', 'error'); return; }
+  if (!code) { setBambuLoginHint('Digite o código de 6 dígitos enviado por e-mail.', 'error'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Confirmando...'; }
+  setBambuLoginHint('Validando código e token na Bambu Lab...');
+  try {
+    const res = await dbApi.bambuLoginVerify({ email: payload.email, code, region: payload.region });
+    if (res && res.ok) {
+      if (document.getElementById('bambuLoginCode')) document.getElementById('bambuLoginCode').value = '';
+      if (document.getElementById('bambuLoginPassword')) document.getElementById('bambuLoginPassword').value = '';
+      const codeRow = document.getElementById('bambuLoginCodeRow');
+      if (codeRow) codeRow.style.display = 'none';
+      setBambuLoginHint('Token válido salvo no SQLite' + (res.name ? ' (' + res.name + ')' : '') + ' — downloads do MakerWorld liberados.', 'ok');
+      showToast('Login Bambu Lab concluído!', 'success');
+      await refreshDatabaseSettings();
+    } else {
+      setBambuLoginHint((res && res.message) || 'Código recusado pela Bambu Lab.', 'error');
+    }
+  } catch (err) {
+    setBambuLoginHint('Erro ao confirmar código: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Confirmar código'; }
   }
 }
 

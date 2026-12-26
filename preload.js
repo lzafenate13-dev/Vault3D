@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   importGetOptions: (url) => ipcRenderer.invoke('import-get-options', url),
   importModelFromUrl: (payload) => ipcRenderer.invoke('import-model-from-url', payload),
   importTestToken: (candidate) => ipcRenderer.invoke('import-test-token', candidate),
+  bambuLoginStart: (payload) => ipcRenderer.invoke('bambu-login-start', payload),
+  bambuLoginVerify: (payload) => ipcRenderer.invoke('bambu-login-verify', payload),
 
   // Abrir arquivo 3D diretamente no Fatiador associado (Bambu Studio, OrcaSlicer, Cura, etc.)
   // slicerId opcional: fatiador escolhido no menu do card (sem ele, vale o padrão configurado)
