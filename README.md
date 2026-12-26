@@ -66,7 +66,15 @@ Atualmente o site do MakerWorld **não tem mais uma tela para "gerar uma chave d
 
 > **Segurança:** o token dá acesso à sua conta Bambu Cloud — trate como uma senha e não o compartilhe. Ele fica salvo **apenas localmente** no SQLite (`vault3d.db`, na pasta de dados do Vault3D) e só é enviado ao `api.bambulab.com` como `Authorization: Bearer <token>` para obter o link de download do `.3mf`; o Vault3D não envia o token a nenhum outro servidor. No modal e em Configurações, deixar o campo vazio mantém o token já salvo.
 
-**Validade:** o token da Bambu Lab costuma durar cerca de **90 dias**. Se o download falhar com `HTTP 401`/`403`, "Token inválido ou expirado" ou "não retornou URL de download", repita os passos acima para obter um novo cookie `token` e salve-o novamente no Vault3D.
+**Como confirmar se o token é válido:** em **Configurações → Banco local (SQLite)**, clique em **Testar token** (ou salve um novo token — o teste roda automaticamente). O app consulta `/v1/design-user-service/my/preference` na API Bambu Lab e informa *Token válido na conta Bambu Lab* ou *Token recusado (HTTP 401/403)* antes de você tentar baixar.
+
+**Validade e solução de problemas:** o token da Bambu Lab dura cerca de **90 dias** (veja o cookie `expiresIn`). Se o download falhar com `HTTP 401`/`403`, "Token inválido ou expirado" ou "não retornou URL de download":
+- o token foi recusado pela própria API Bambu Lab — ele expirou ou você copiou o cookie errado;
+- confira na aba **Aplicativo → Cookies** se copiou o **Valor** do cookie `token` (não `refreshToken`, não `expiresIn`);
+- garanta que a cópia não tenha espaços ou quebras de linha no início/fim;
+- se ainda falhar, na aba **Rede** do F12 clique em **Baixar** em qualquer modelo e copie exatamente o texto após `Bearer ` no cabeçalho `Authorization` de uma requisição a `api.bambulab.com`;
+- conta da região China (`bambulab.cn`) exige token obtido com login nessa região;
+- repita o login no site e salve o novo token no Vault3D.
 
 ---
 

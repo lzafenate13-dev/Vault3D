@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Importar modelo por URL (Printables / MakerWorld)
   importGetOptions: (url) => ipcRenderer.invoke('import-get-options', url),
   importModelFromUrl: (payload) => ipcRenderer.invoke('import-model-from-url', payload),
+  importTestToken: (candidate) => ipcRenderer.invoke('import-test-token', candidate),
 
   // Abrir arquivo 3D diretamente no Fatiador associado (Bambu Studio, OrcaSlicer, Cura, etc.)
   // slicerId opcional: fatiador escolhido no menu do card (sem ele, vale o padrão configurado)

@@ -3620,4 +3620,6 @@ body.dashboard-body {
 .db-settings-row > div { flex:1; }
 .db-settings-row .btn { white-space:nowrap; }
 .db-settings-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.edit-card-hint.db-token-ok { color:#7ee2a0; }
+.edit-card-hint.db-token-error { color:#ff9b9b; }
 @media (max-width: 720px){ .db-settings-row{flex-direction:column; align-items:stretch;} }

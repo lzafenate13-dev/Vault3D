@@ -474,6 +474,34 @@ async function importModelFromUrl(payload) {
   return { ok: errors.length === 0, imported, errors, destDir };
 }
 
+/** Valida o token bearer contra a conta Bambu Cloud (global ou China), sem gravar o token em logs. */
+async function testMakerworldToken(candidate) {
+  const token = String(candidate == null ? (vaultDb.getSetting('makerworld_token') || '') : candidate).trim();
+  if (!token) return { ok: false, status: 0, message: 'Nenhum token informado ou salvo.' };
+  const endpoint = '/v1/design-user-service/my/preference';
+  let lastStatus = 0;
+  for (const host of ['https://api.bambulab.com', 'https://api.bambulab.cn']) {
+    try {
+      const res = await fetch(host + endpoint, {
+        headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token, 'User-Agent': 'Vault3D' },
+        redirect: 'follow'
+      });
+      lastStatus = res.status;
+      if (!res.ok) continue;
+      const data = await res.json();
+      const profile = data.data || data;
+      return { ok: true, status: res.status, host, name: profile.name || '', uid: profile.uid || null };
+    } catch (err) {
+      lastStatus = lastStatus || 0;
+    }
+  }
+  return {
+    ok: false,
+    status: lastStatus,
+    message: 'Token recusado pela Bambu Lab (HTTP ' + (lastStatus || 'erro de rede') + '). Ele pode estar expirado ou ser o cookie errado: copie o valor do cookie "token" de makerworld.com logo após entrar (não o refreshToken) e salve novamente.'
+  };
+}
+
 async function getImportOptions(url) {
   const u = String(url || '').trim();
   if (!u) throw new Error('Informe uma URL.');
@@ -505,6 +533,7 @@ ipcMain.handle('db-add-import-history', async (e, entry) => { await dbReady; vau
 ipcMain.handle('db-list-import-history', async (e, limit) => { await dbReady; return vaultDb.listImportHistory(limit || 50); });
 ipcMain.handle('import-model-from-url', async (e, payload) => { await dbReady; return await importModelFromUrl(payload || {}); });
 ipcMain.handle('import-get-options', async (e, url) => { await dbReady; return await getImportOptions(String(url||'')); });
+ipcMain.handle('import-test-token', async (e, candidate) => { await dbReady; return await testMakerworldToken(candidate); });
 
 ipcMain.handle('get-app-version', () => {
   return app.getVersion();

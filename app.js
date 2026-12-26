@@ -4547,6 +4547,8 @@ function setupImportUrlFeature() {
   if (btnOpenFromSettings) btnOpenFromSettings.addEventListener('click', openImportUrlModal);
   const btnSaveToken = document.getElementById('btnSaveMakerworldToken');
   if (btnSaveToken) btnSaveToken.addEventListener('click', saveSettingsMakerworldToken);
+  const btnTestToken = document.getElementById('btnTestMakerworldToken');
+  if (btnTestToken) btnTestToken.addEventListener('click', testSettingsMakerworldToken);
   const btnOpenDbFolder = document.getElementById('btnOpenDbFolder');
   if (btnOpenDbFolder) btnOpenDbFolder.addEventListener('click', openDatabaseFolder);
   const btnExportDb = document.getElementById('btnExportDbSnapshot');
@@ -4577,9 +4579,10 @@ async function refreshDatabaseSettings() {
       }
     }
     if (tokenHint) {
+      tokenHint.className = 'edit-card-hint';
       tokenHint.textContent = settings && settings.makerworld_token
-        ? 'Token MakerWorld salvo no SQLite. Deixe o campo vazio para manter o atual.'
-        : 'Nenhum token salvo. Necessário apenas para importar modelos do MakerWorld.';
+        ? 'Token MakerWorld salvo no SQLite. Use "Testar token" para confirmar se a Bambu Lab ainda aceita. Deixe o campo vazio para manter o atual.'
+        : 'Nenhum token salvo. Necessário apenas para baixar modelos do MakerWorld.';
     }
     if (tokenInput) tokenInput.value = '';
   } catch (err) {
@@ -4600,8 +4603,42 @@ async function saveSettingsMakerworldToken() {
     if (input) input.value = '';
     showToast('Token MakerWorld salvo no SQLite.', 'success');
     await refreshDatabaseSettings();
+    await testSettingsMakerworldToken(value);
   } catch (err) {
     if (hint) hint.textContent = 'Erro ao salvar token: ' + (err && err.message ? err.message : String(err));
+  }
+}
+
+async function testSettingsMakerworldToken(candidate) {
+  const hint = document.getElementById('settingsTokenHint');
+  const value = candidate === undefined ? (document.getElementById('settingsMakerworldToken')?.value || '').trim() : String(candidate || '').trim();
+  if (!dbApi.importTestToken) {
+    if (hint) hint.textContent = 'Validação de token indisponível nesta execução.';
+    return null;
+  }
+  if (hint) { hint.className = 'edit-card-hint'; hint.textContent = 'Consultando a Bambu Lab...'; }
+  try {
+    const res = await dbApi.importTestToken(value || undefined);
+    if (res && res.ok) {
+      if (hint) {
+        hint.className = 'edit-card-hint db-token-ok';
+        hint.textContent = 'Token válido na conta Bambu Lab' + (res.name ? ' (' + res.name + ')' : '') + ' — downloads do MakerWorld liberados.';
+      }
+      showToast('Token MakerWorld válido!', 'success');
+    } else {
+      if (hint) {
+        hint.className = 'edit-card-hint db-token-error';
+        hint.textContent = (res && res.message) || 'Token recusado pela Bambu Lab.';
+      }
+      showToast('Token recusado pela Bambu Lab.', 'error');
+    }
+    return res;
+  } catch (err) {
+    if (hint) {
+      hint.className = 'edit-card-hint db-token-error';
+      hint.textContent = 'Erro ao testar token: ' + (err && err.message ? err.message : String(err));
+    }
+    return null;
   }
 }
 

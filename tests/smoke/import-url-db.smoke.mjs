@@ -54,6 +54,10 @@ test('Configurações exibem status do SQLite e salvam o token MakerWorld', { ti
 
   const saved = await window.evaluate(() => window.electronAPI.dbGetSettings());
   assert.equal(saved.makerworld_token, 'token-teste-vault3d');
+
+  await window.locator('#btnTestMakerworldToken').click();
+  await window.locator('#settingsTokenHint.db-token-error').waitFor({ state: 'visible', timeout: 15000 });
+  assert.match(await window.locator('#settingsTokenHint').textContent(), /Token recusado pela Bambu Lab/);
 });
 
 test('Download do MakerWorld sem token falha com instrução do cookie', { timeout: 30000 }, async () => {

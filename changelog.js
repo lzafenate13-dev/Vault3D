@@ -6,6 +6,15 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.11',
+    date: '2026-12-26',
+    title: 'Teste de token MakerWorld no app',
+    items: [
+      { icon: 'shield', title: 'Testar token no app', text: 'Novo botão "Testar token" em Configurações valida o cookie da conta Bambu Lab antes de tentar baixar e avisa se ele foi recusado ou expirou.' },
+      { icon: 'settings', title: 'Diagnóstico claro de falha', text: 'Ao salvar um token inválido, o app mostra imediatamente o HTTP 401/403 e como copiar o cookie "token" correto (não refreshToken).' }
+    ]
+  },
+  {
     version: '1.7.10',
     date: '2026-12-26',
     title: 'Pasta de destino e token MakerWorld corrigidos',
