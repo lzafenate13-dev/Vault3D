@@ -42,29 +42,31 @@ Three.js, JSZip e o cliente do Supabase ficam empacotados em `vendor/`, para o a
 
 No topo da biblioteca, clique em **Importar URL** (ou em **Configurações → Importar modelo por URL**):
 
-1. Cole a URL da página do modelo (`https://www.printables.com/model/...` ou `https://makerworld.com/models/...`; no MakerWorld também aceita `?profileId=...` para escolher um perfil de impressão específico).
-2. Clique em **Buscar arquivos** e marque os arquivos que deseja baixar.
-3. Escolha a **pasta de destino** (precisa estar conectada ao app) e, se quiser, uma **subpasta**.
+1. Cole a URL da página do modelo (`https://www.printables.com/model/...` ou `https://makerworld.com/pt/models/3554799-flexi-black-panther#profileId-4067386`; o `#profileId-N` seleciona um perfil de impressão específico).
+2. Clique em **Buscar arquivos** e marque os arquivos que deseja baixar. **Esta etapa é pública e funciona sem token** tanto no Printables quanto no MakerWorld.
+3. Escolha a **pasta de destino** (precisa estar conectada ao app; o nome exibido é o da pasta conectada, não "Caminho não encontrado") e, se quiser, uma **subpasta**.
 4. Clique em **Importar selecionados**. A biblioteca é atualizada automaticamente ao terminar.
 
-**Printables não exige token.** Para baixar arquivos do **MakerWorld**, é preciso um token de acesso da conta Bambu Lab / MakerWorld:
+**Printables não exige token.** Para **baixar** arquivos do **MakerWorld**, a API da Bambu Lab exige o token da sua conta Bambu Cloud (`403 Please log in to download models` sem ele):
 
-### Como gerar o token no MakerWorld
+### Como conseguir o token no MakerWorld (sem botão "Gerar token")
 
-1. Acesse **https://makerworld.com** e faça login com a sua conta **Bambu Lab** (a mesma conta usada no Bambu Studio / impressora).
-2. Abra o **Perfil / Minha conta** (menu do usuário no canto superior direito) e entre em **Configurações da conta** (*Account Settings*).
-3. Procure a seção **Token de acesso / Access Token** (também chamada de *Security → Access Token* ou *Developer / API Token*; em algumas versões o token é gerado no app **Bambu Handy** → *Perfil* → *Access Token*).
-4. Clique em **Gerar token** (*Generate Access Token*), conclua a verificação de segurança (senha, código de e-mail ou 2FA, se pedido) e **copie o token** exibido.
-   - Se já existir um token ativo, você pode copiá-lo; gerar um novo **invalida o anterior**.
-   - O token começa com `...` e é usado pelo Vault3D como `Authorization: Bearer <token>` na API `api.bambulab.com` para obter o link de download do `.3mf`.
+Atualmente o site do MakerWorld **não tem mais uma tela para "gerar uma chave de API"** — o token é o *access token* da sessão logada da sua conta Bambu Cloud, criado quando você entra no site. Para copiá-lo:
+
+1. Abra **https://makerworld.com** no **Chrome ou Edge** e **faça login** com a sua conta **Bambu Lab** (a mesma do Bambu Studio / impressora).
+2. Pressione **F12** para abrir as Ferramentas do Desenvolvedor.
+3. Vá em **Aplicativo** (*Application*) → **Armazenamento** → **Cookies** → **https://makerworld.com**.
+4. Encontre a linha cujo **Nome é `token`** e copie todo o **Valor** (*Cookie Value*). É uma string longa (geralmente começa com `eyJ` ou `AAB_`).
+   - **Alternativa:** na aba **Rede** (*Network*), clique em **Baixar** em qualquer modelo do MakerWorld e copie o texto depois de `Bearer ` no cabeçalho `Authorization` da requisição feita a `api.bambulab.com`.
+   - Não confundir com o *código de acesso da impressora* (número de 8 dígitos mostrado na tela da impressora para a rede local): esse não serve para a API.
 5. No **Vault3D**, cole o token em um destes dois lugares:
    - **Configurações → Banco local (SQLite) e importação por URL → Token MakerWorld / Bambu** → **Salvar token**; ou
-   - direto no modal **Importar URL → Token MakerWorld/Bambu**, antes de clicar em **Buscar arquivos**.
-6. Pronto: volte ao modal **Importar URL**, busque os arquivos de um modelo MakerWorld e clique em **Importar selecionados**.
+   - direto no modal **Importar URL → Token MakerWorld/Bambu** (é salvo no SQLite antes de buscar).
+6. Volte ao modal **Importar URL**, busque os arquivos e clique em **Importar selecionados**.
 
-> **Segurança:** o token dá acesso à sua conta Bambu Cloud — trate como uma senha e não o compartilhe. Ele fica salvo **apenas localmente** no SQLite (`vault3d.db`, na pasta de dados do Vault3D) e só é enviado ao `api.bambulab.com` para buscar o link de download; o Vault3D não envia o token a nenhum outro servidor. No modal e em Configurações, deixar o campo vazio mantém o token já salvo.
+> **Segurança:** o token dá acesso à sua conta Bambu Cloud — trate como uma senha e não o compartilhe. Ele fica salvo **apenas localmente** no SQLite (`vault3d.db`, na pasta de dados do Vault3D) e só é enviado ao `api.bambulab.com` como `Authorization: Bearer <token>` para obter o link de download do `.3mf`; o Vault3D não envia o token a nenhum outro servidor. No modal e em Configurações, deixar o campo vazio mantém o token já salvo.
 
-**Se o download falhar** com erro `HTTP 401`/`403` ou "não retornou URL de download": o token expirou ou foi revogado. Gere um novo no MakerWorld e salve novamente no Vault3D.
+**Validade:** o token da Bambu Lab costuma durar cerca de **90 dias**. Se o download falhar com `HTTP 401`/`403`, "Token inválido ou expirado" ou "não retornou URL de download", repita os passos acima para obter um novo cookie `token` e salve-o novamente no Vault3D.
 
 ---
 

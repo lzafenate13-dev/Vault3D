@@ -20,9 +20,19 @@ test('Botão Importar URL aparece e abre o modal com campo de token', { timeout:
   await btn.click();
   await window.locator('#importUrlModal').waitFor({ state: 'visible', timeout: 5000 });
   assert.ok(await window.locator('#makerworldTokenInput').isVisible());
-  assert.match(await window.locator('#importUrlHint').textContent(), /Configurações/);
-  assert.match(await window.locator('#importUrlModal .edit-card-hint').last().textContent(), /O token é salvo localmente no SQLite.*Necessário/s);
+  assert.match(await window.locator('#importUrlHint').textContent(), /cookie "token"/);
+  assert.match(await window.locator('#importUrlModal .edit-card-hint').last().textContent(), /O token é salvo localmente no SQLite.*Printables não exige token/s);
   assert.doesNotMatch(await window.locator('#importUrlModal').textContent(), /\uFFFD/);
+
+  const destOptions = await window.locator('#importDestFolder option').allTextContents();
+  assert.deepEqual(destOptions, [path.basename(SAMPLE_FOLDER)]);
+  assert.doesNotMatch(destOptions.join(' '), /caminho não encontrado/i);
+  const optTitle = await window.locator('#importDestFolder option').first().getAttribute('title');
+  assert.ok(optTitle && optTitle.toLowerCase().includes(SAMPLE_FOLDER.toLowerCase().replace(/\\/g, '/').split('/').pop()));
+
+  const dbFolders = await window.evaluate(() => window.electronAPI.dbListFolders());
+  assert.equal(dbFolders.length, 1);
+  assert.equal(dbFolders[0].diskPath, SAMPLE_FOLDER);
   await window.locator('#btnCloseImportUrlModal').click();
 });
 
@@ -44,6 +54,21 @@ test('Configurações exibem status do SQLite e salvam o token MakerWorld', { ti
 
   const saved = await window.evaluate(() => window.electronAPI.dbGetSettings());
   assert.equal(saved.makerworld_token, 'token-teste-vault3d');
+});
+
+test('Download do MakerWorld sem token falha com instrução do cookie', { timeout: 30000 }, async () => {
+  await window.evaluate(() => window.electronAPI.dbSetSetting('makerworld_token', ''));
+  const folders = await window.evaluate(() => window.electronAPI.dbListFolders());
+  assert.equal(folders.length, 1, 'pasta conectada deve estar no SQLite');
+  const res = await window.evaluate((folder) => window.electronAPI.importModelFromUrl({
+    url: 'https://makerworld.com/pt/models/3554799-flexi-black-panther#profileId-4067386',
+    folderId: folder.id,
+    diskPath: folder.diskPath,
+    files: [{ source: 'makerworld', id: '1123010422', instanceId: '4067386', parentId: 'USf4b0e523dd54a2', name: 'teste.3mf', typeName: '3mf' }]
+  }), folders[0]);
+  assert.equal(res.ok, false);
+  assert.equal(res.imported.length, 0);
+  assert.match(res.errors[0].message, /cookie "token"/);
 });
 
 test('Nenhum erro no console ao abrir importação e configurações', { timeout: 10000 }, () => {

@@ -554,7 +554,7 @@
               <div>
                 <label class="edit-card-label" for="settingsMakerworldToken">Token MakerWorld / Bambu</label>
                 <input type="password" id="settingsMakerworldToken" class="edit-card-name-input" placeholder="Cole o token para baixar do MakerWorld" autocomplete="off" spellcheck="false">
-                <p class="edit-card-hint" id="settingsTokenHint">Necess&aacute;rio apenas para importar modelos do MakerWorld.</p>
+                <p class="edit-card-hint" id="settingsTokenHint">Necessário para baixar modelos do MakerWorld: copie o cookie "token" de makerworld.com (F12 → Aplicativo → Cookies) após entrar. Veja o passo a passo no README.</p>
               </div>
               <button type="button" class="btn btn-primary" id="btnSaveMakerworldToken">Salvar token</button>
             </div>
@@ -818,7 +818,7 @@
           <input type="url" id="importUrlInput" class="edit-card-name-input" placeholder="https://www.printables.com/model/... ou https://makerworld.com/..." autocomplete="off" spellcheck="false">
           <button type="button" class="btn btn-primary" id="btnFetchImportOptions">Buscar arquivos</button>
         </div>
-        <p class="edit-card-hint" id="importUrlHint">Suporta Printables e MakerWorld. Para MakerWorld, configure o token em Configurações.</p>
+        <p class="edit-card-hint" id="importUrlHint">Suporta Printables e MakerWorld. Buscar arquivos não exige token; para baixar do MakerWorld, copie o cookie "token" de makerworld.com e salve em Configurações (veja o README).</p>
 
         <div class="import-url-meta" id="importUrlMeta" style="display:none;"></div>
 
@@ -838,7 +838,7 @@
 
         <label class="edit-card-label" for="makerworldTokenInput">Token MakerWorld/Bambu (opcional)</label>
         <input type="password" id="makerworldTokenInput" class="edit-card-name-input" placeholder="Cole o token para habilitar downloads do MakerWorld" autocomplete="off" spellcheck="false">
-        <p class="edit-card-hint">O token é salvo localmente no SQLite (userData). Necessário apenas para MakerWorld.</p>
+        <p class="edit-card-hint">O token é salvo localmente no SQLite (userData). Necessário apenas para baixar do MakerWorld (Printables não exige token).</p>
 
         <div class="import-url-status" id="importUrlStatus" aria-live="polite"></div>
       </div>

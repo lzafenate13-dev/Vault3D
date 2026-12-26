@@ -252,6 +252,16 @@ function extractMakerWorldProfileId(url) {
   return m ? m[1] : null;
 }
 
+const MAKERWORLD_TOKEN_HINT = 'Copie o valor do cookie "token" de makerworld.com após entrar com sua conta Bambu Lab (F12 → Aplicativo → Cookies → token) e salve em Configurações → Banco local (SQLite). Veja o passo a passo no README.';
+
+function makerworldAuthError(res) {
+  if (res.status === 401 || res.status === 403) {
+    const suffix = res.status === 403 ? ' (a API exige login para baixar o 3MF)' : '';
+    throw new Error('Token MakerWorld/Bambu Cloud inválido ou expirado' + suffix + '. ' + MAKERWORLD_TOKEN_HINT);
+  }
+  throw new Error('MakerWorld/Bambu Cloud respondeu HTTP ' + res.status + ' ao buscar o link de download.');
+}
+
 async function makerworldGetOptions(url) {
   const modelId = extractMakerWorldModelId(url);
   const data = await fetchJson('https://api.bambulab.com/v1/design-service/design/' + modelId, { 'User-Agent': 'Vault3D' });
@@ -260,23 +270,31 @@ async function makerworldGetOptions(url) {
   const requestedProfileId = extractMakerWorldProfileId(url);
   let instances = Array.isArray(design.instances) ? design.instances : [];
   if (requestedProfileId) {
-    const filtered = instances.filter(inst => String(inst.profileId) === requestedProfileId || String(inst.id) === requestedProfileId);
+    // O "#profileId-N" da URL do MakerWorld é o instance.id (ex.: 4067386), não o profileId interno (1123010422).
+    const byInstanceId = instances.filter(inst => String(inst.id) === requestedProfileId);
+    const filtered = byInstanceId.length
+      ? byInstanceId
+      : instances.filter(inst => String(inst.profileId) === requestedProfileId);
     if (filtered.length) instances = filtered;
-    else instances = [{ profileId: requestedProfileId, name: title }];
+    else instances = [{ id: requestedProfileId, profileId: requestedProfileId, title: title }];
   }
-  if (!instances.length) instances = [{ profileId: modelId, name: title }];
+  if (!instances.length) instances = [{ id: modelId, profileId: modelId, title: title }];
+  const alphanumericModelId = String(design.modelId || modelId);
   return {
     source: 'makerworld',
-    modelId: String(design.modelId || modelId),
+    modelId: alphanumericModelId,
     title,
     files: instances.map(inst => {
+      const instanceId = String(inst.id || inst.profileId || modelId);
       const profileId = String(inst.profileId || inst.id || modelId);
-      let name = inst.name || title;
+      const variant = inst.title || inst.name || '';
+      let name = variant && variant.toLowerCase() !== title.toLowerCase() ? (title + ' - ' + variant) : title;
       if (!/\.3mf$/i.test(name)) name = name + '.3mf';
       return {
         source: 'makerworld',
         id: profileId,
-        parentId: String(design.modelId || modelId),
+        instanceId,
+        parentId: alphanumericModelId,
         name,
         typeName: '3mf',
         previewUrl: inst.cover || inst.coverUrl || design.cover || design.coverUrl || '',
@@ -286,13 +304,33 @@ async function makerworldGetOptions(url) {
   };
 }
 
-async function makerworldDownloadUrl(modelId, profileId) {
+async function makerworldDownloadUrl(modelId, profileId, instanceId) {
   const token = (vaultDb.getSetting('makerworld_token') || '').trim();
-  if (!token) throw new Error('Configure o token da MakerWorld/Bambu Cloud em Configurações para baixar arquivos.');
-  const data = await fetchJson('https://api.bambulab.com/v1/iot-service/api/user/profile/' + profileId + '?model_id=' + modelId, {
-    'Authorization': 'Bearer ' + token,
-    'User-Agent': 'Vault3D'
+  if (!token) throw new Error('Baixar do MakerWorld exige o token da conta Bambu Lab (buscar arquivos funciona sem token). ' + MAKERWORLD_TOKEN_HINT);
+  const headers = { 'Authorization': 'Bearer ' + token, 'User-Agent': 'Vault3D' };
+
+  // Endpoint atual: /design-service/instance/{instanceId}/f3mf?type=download
+  // Um 403 aqui pode acontecer mesmo com token válido (mudança da API), então tentamos o fallback antes de erro.
+  let firstStatus = null;
+  if (instanceId && instanceId !== profileId) {
+    const res = await fetch('https://api.bambulab.com/v1/design-service/instance/' + encodeURIComponent(instanceId) + '/f3mf?type=download', {
+      headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
+    });
+    if (!res.ok) {
+      firstStatus = res.status;
+    } else {
+      const payload = (await res.json()).data || {};
+      const direct = payload.url || payload.downloadUrl || payload.download_url;
+      if (direct) return direct;
+    }
+  }
+
+  // Endpoint legado / fallback: /iot-service/api/user/profile/{profileId}?model_id={modelId}
+  const res = await fetch('https://api.bambulab.com/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId), {
+    headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow'
   });
+  if (!res.ok) makerworldAuthError(res);
+  const data = await res.json();
   const payload = data.data || data;
   const direct = payload.url || payload.downloadUrl || payload.download_url;
   if (direct) return direct;
@@ -300,7 +338,7 @@ async function makerworldDownloadUrl(modelId, profileId) {
     const u = item.url || item.downloadUrl || item.download_url;
     if (u) return u;
   }
-  throw new Error('A MakerWorld não retornou URL de download para este arquivo.');
+  throw new Error('A MakerWorld não retornou URL de download para este arquivo. Verifique se o token pertence à conta Bambu Lab e tente novamente.');
 }
 
 function extractPrintablesModelId(url) {
@@ -379,12 +417,18 @@ async function importModelFromUrl(payload) {
   if (!url) return { ok: false, message: 'URL vazia.' };
   if (!selected.length) return { ok: false, message: 'Nenhum arquivo selecionado.' };
 
-  const folder = (await Promise.resolve(vaultDb.listFolders())).find(f => f.id === targetFolderId) || (vaultDb.listFolders().find(f => f.id === targetFolderId));
-  // resolve folder record
-  const folders = vaultDb.listFolders();
-  const folderRec = folders.find(f => f.id === targetFolderId);
-  if (!folderRec || !folderRec.diskPath) return { ok: false, message: 'Escolha uma pasta conectada válida como destino.' };
-  const baseDir = folderRec.diskPath;
+  // Prioriza o caminho resolvido pelo renderizador (state.folderDiskPaths), depois o SQLite.
+  let baseDir = String(payload.diskPath || '').trim();
+  const folderRec = vaultDb.listFolders().find(f => f.id === targetFolderId);
+  if (!baseDir && folderRec && folderRec.diskPath) baseDir = folderRec.diskPath;
+  let isBaseDir = false;
+  try { isBaseDir = !!baseDir && fs.statSync(baseDir).isDirectory(); } catch (_) { isBaseDir = false; }
+  if (!isBaseDir) {
+    return { ok: false, message: 'Pasta de destino não encontrada no disco. Reconecte a pasta na biblioteca e tente novamente.' };
+  }
+  if (folderRec && folderRec.diskPath !== baseDir) {
+    vaultDb.upsertFolder({ ...folderRec, diskPath: baseDir });
+  }
   const sub = String(payload.subPath || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
   const destDir = sub ? path.join(baseDir, sub) : baseDir;
   await fs.promises.mkdir(destDir, { recursive: true });
@@ -402,7 +446,7 @@ async function importModelFromUrl(payload) {
       }
       let downloadUrl = '';
       if (file.source === 'makerworld') {
-        downloadUrl = await makerworldDownloadUrl(file.parentId, file.id);
+        downloadUrl = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
       } else {
         downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
       }

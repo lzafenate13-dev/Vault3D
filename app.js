@@ -34,6 +34,7 @@ const dbSync = {
       const payload = {
         favorites: favRaw ? JSON.parse(favRaw) : [],
         links: linksRaw ? JSON.parse(linksRaw) : {},
+        folders: await getAllFoldersFromDB(),
         settings: {
           slicer_default: localStorage.getItem('antigravity_slicer_default') || '',
         }
@@ -61,6 +62,15 @@ import { initWhatsNew } from './whats-new.js';
 import { initFilamentStock, renderFilamentPage, setFilamentSearch, filamentStatusHtml, hasSpools } from './filament-stock.js';
 import { initCalculator, showCalculator } from './calculator-page.js';
 import { initSlicerPicker, slicerSplitHtml, openSlicerMenu, getDefaultSlicerName, getSlicerState, onSlicersChanged, getSlicerNames, getLastSlicer, setLastSlicer, slicerIconHtml, refreshSlicerSettings, pickSvgSlicerId } from './slicer-picker.js';
+
+/** Salva a pasta no IndexedDB e mantém o SQLite (inclusive diskPath) em sincronia. */
+async function saveFolderRecord(folderData) {
+  const data = { ...(folderData || {}) };
+  if (!data.diskPath) data.diskPath = state.folderDiskPaths[data.name] || getFolderRootPath(data) || null;
+  const ok = await saveFolderToDB(data);
+  if (data.id && data.diskPath) await dbSync.upsertFolder(data);
+  return ok;
+}
 
 // Formatos de Modelo que o app lê das Pastas conectadas
 const MODEL_TYPES = ['stl', '3mf', 'svg'];
@@ -1692,6 +1702,7 @@ async function locateMissingFolder(missing) {
 async function removeMissingFolder(missing) {
   state.missingFolders = state.missingFolders.filter(f => f.id !== missing.id);
   await removeFolderFromDB(missing.id);
+  await dbSync.deleteFolder(missing.id);
   renderFolderChips();
   showToast(`Pasta "${missing.name}" removida da biblioteca.`);
 }
@@ -1746,13 +1757,14 @@ async function addFilesToLibrary(files, folderName, { persist = true, folderId: 
   state.folders.push({
     id: folderId,
     name: folderName,
-    count: newModels.length
+    count: newModels.length,
+    diskPath: state.folderDiskPaths[folderName] || null
   });
   state.folderDirs[folderId] = Array.from(new Set(dirs.map(d => String(d).replace(/\\/g, '/')))).sort();
   state.missingFolders = state.missingFolders.filter(f => !isSameFolderName(f.name, folderName));
 
   if (persist) {
-    await saveFolderToDB({
+    await saveFolderRecord({
       id: folderId,
       name: folderName,
       count: newModels.length,
@@ -1930,7 +1942,7 @@ async function refreshConnectedFolders() {
       }
 
       folder.count = state.models.filter(m => m.folderId === folder.id).length;
-      await saveFolderToDB({
+      await saveFolderRecord({
         id: folder.id,
         name: folder.name,
         count: folder.count,
@@ -3550,7 +3562,7 @@ function closeCategoryModal() {
 
 async function persistFolderDirs(folder) {
   state.folderDirs[folder.id] = Array.from(new Set(state.folderDirs[folder.id] || [])).sort();
-  await saveFolderToDB({
+  await saveFolderRecord({
     id: folder.id,
     name: folder.name,
     count: folder.count,
@@ -3713,6 +3725,12 @@ async function removeCategory(folderId, subPath) {
 
 function getFolderRootPath(folder) {
   return (folder && state.folderDiskPaths && state.folderDiskPaths[folder.name]) || null;
+}
+
+/** Caminho real de uma pasta conectada (estado em memória é a fonte mais confiável). */
+function getFolderDiskPath(folder) {
+  if (!folder) return '';
+  return folder.diskPath || state.folderDiskPaths[folder.name] || getFolderRootPath(folder) || '';
 }
 
 /**
@@ -4387,9 +4405,11 @@ function openImportUrlModal() {
       el.dest.appendChild(opt);
     } else {
       for (const f of folders) {
+        const diskPath = getFolderDiskPath(f);
         const opt = document.createElement('option');
         opt.value = f.id;
-        opt.textContent = f.name + (f.diskPath ? '' : ' (caminho não encontrado)');
+        opt.title = diskPath || 'Caminho não encontrado';
+        opt.textContent = f.name + (diskPath ? '' : ' (caminho não encontrado)');
         if (state.activeFolderId && f.id === state.activeFolderId) opt.selected = true;
         el.dest.appendChild(opt);
       }
@@ -4484,9 +4504,11 @@ async function confirmImportUrl() {
   if (btnConfirm) { btnConfirm.disabled = true; btnConfirm.textContent = 'Importando...'; }
   setImportStatus('Baixando ' + files.length + ' arquivo(s)...', '');
   try {
+    const selectedFolder = (state.folders || []).find(f => f.id === folderId);
     const res = await dbApi.importModelFromUrl({
       url: (input?.value || '').trim(),
       folderId,
+      diskPath: getFolderDiskPath(selectedFolder),
       subPath: (sub?.value || '').trim(),
       files
     });

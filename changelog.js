@@ -6,6 +6,17 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.10',
+    date: '2026-12-26',
+    title: 'Pasta de destino e token MakerWorld corrigidos',
+    items: [
+      { icon: 'vector', title: 'Pasta de destino corrigida', text: 'A pasta conectada aparece com seu nome real, sem o aviso "Caminho não encontrado", e o caminho é sincronizado com o SQLite.' },
+      { icon: 'shield', title: 'Token MakerWorld esclarecido', text: 'Buscar arquivos é público; baixar do MakerWorld exige o cookie "token" da conta Bambu Lab. A mensagem de erro agora explica exatamente onde copiá-lo.' },
+      { icon: 'settings', title: 'Download mais confiável', text: 'Usa o perfil de impressão correto da URL (#profileId) e tenta os dois endpoints oficiais da API Bambu antes de reportar falha.' },
+      { icon: 'offline', title: 'Guia no README', text: 'Passo a passo atualizado para conseguir o token no MakerWorld, sem depender de botão inexistente de "Gerar token".' }
+    ]
+  },
+  {
     version: '1.7.9',
     date: '2026-12-26',
     title: 'Acentos corrigidos e guia do token',
