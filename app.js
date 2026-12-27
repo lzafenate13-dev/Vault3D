@@ -344,14 +344,93 @@ const btnSelectAllVisible = document.getElementById('btnSelectAllVisible');
 const btnCancelSelection = document.getElementById('btnCancelSelection');
 
 /**
- * Configuração de atualizações automáticas em segundo plano para o app Desktop (Electron)
+ * Atualizações do app Desktop (Electron): verificação manual pelo botão + eventos em segundo plano.
  */
-function setupDesktopUpdater() {
+let currentAppVersion = '';
+let manualUpdateCheckRunning = false;
+
+function setUpdatePanelStatus(message, kind = '') {
+  const box = document.getElementById('updateStatusBox');
+  if (!box) return;
+  box.textContent = message;
+  box.className = 'db-status-box update-status-box' + (kind ? ' update-status-' + kind : '');
+}
+
+function setUpdateBanner(show, icon, text, canInstall = false) {
   const banner = document.getElementById('desktopUpdateBanner');
   const updateText = document.getElementById('desktopUpdateText');
   const updateIcon = document.getElementById('desktopUpdateIcon');
   const btnRestart = document.getElementById('btnRestartUpdate');
+  const btnRestartSettings = document.getElementById('btnRestartUpdateSettings');
+  if (!banner || !updateText) return;
+  banner.style.display = show ? 'flex' : 'none';
+  if (icon && updateIcon) updateIcon.textContent = icon;
+  if (text) updateText.textContent = text;
+  if (btnRestart) btnRestart.style.display = canInstall ? 'inline-block' : 'none';
+  if (btnRestartSettings) btnRestartSettings.style.display = canInstall ? 'inline-block' : 'none';
+}
+
+function restartAndInstallUpdate() {
+  showUpdateInstallingOverlay();
+  // Dá tempo do aviso aparecer antes do app fechar para instalar em segundo plano
+  setTimeout(() => window.electronAPI.restartAndInstallUpdate(), 1200);
+}
+
+async function runManualUpdateCheck() {
+  if (manualUpdateCheckRunning || !dbApi.checkForUpdates) return;
+  manualUpdateCheckRunning = true;
+  const btn = document.getElementById('btnCheckUpdates');
+  const btnSidebar = document.getElementById('btnCheckUpdatesSidebar');
+  const previousText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Verificando...'; }
+  if (btnSidebar) btnSidebar.disabled = true;
+  setUpdatePanelStatus('Verificando se existe uma nova versão...', 'busy');
+
+  try {
+    const res = await dbApi.checkForUpdates();
+    if (res && res.success) {
+      const available = !!res.available;
+      setUpdatePanelStatus(
+        available
+          ? `Nova versão ${res.availableVersion || ''} encontrada! O download começou automaticamente; não é preciso fechar o app.`
+          : `Você já está na versão mais recente (${res.currentVersion || currentAppVersion}).`,
+        available ? 'busy' : 'ok'
+      );
+      if (!available) setUpdateBanner(false);
+      showToast(available ? `Atualização ${res.availableVersion} encontrada!` : 'Você já está na versão mais recente.', available ? 'success' : 'info');
+    } else if (res && res.devMode) {
+      setUpdatePanelStatus(res.message + '. No aplicativo instalado, use este botão para verificar e baixar novas versões.', 'info');
+      showToast(res.message, 'info');
+    } else {
+      const msg = (res && res.message) || 'Não foi possível verificar atualizações.';
+      setUpdatePanelStatus('Falha ao verificar atualização: ' + msg, 'error');
+      showToast('Falha ao verificar atualização: ' + msg, 'error');
+    }
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    setUpdatePanelStatus('Falha ao verificar atualização: ' + msg, 'error');
+    showToast('Falha ao verificar atualização: ' + msg, 'error');
+  } finally {
+    manualUpdateCheckRunning = false;
+    if (btn) { btn.disabled = false; btn.textContent = previousText || 'Verificar Atualização'; }
+    if (btnSidebar) btnSidebar.disabled = false;
+  }
+}
+
+function setupDesktopUpdater() {
+  const banner = document.getElementById('desktopUpdateBanner');
   const btnClose = document.getElementById('btnCloseUpdateBanner');
+  const btnRestart = document.getElementById('btnRestartUpdate');
+  const btnRestartSettings = document.getElementById('btnRestartUpdateSettings');
+  const btnCheck = document.getElementById('btnCheckUpdates');
+  const btnCheckSidebar = document.getElementById('btnCheckUpdatesSidebar');
+
+  if (dbApi.getAppVersion) {
+    dbApi.getAppVersion().then(v => {
+      currentAppVersion = v || '';
+      setUpdatePanelStatus(`Versão instalada: ${currentAppVersion || '—'}. Clique em "Verificar Atualização" para checar novas versões sem fechar o app.`);
+    }).catch(() => {});
+  }
 
   if (btnClose && banner) {
     btnClose.addEventListener('click', () => {
@@ -359,34 +438,32 @@ function setupDesktopUpdater() {
     });
   }
 
-  if (btnRestart) {
-    btnRestart.addEventListener('click', () => {
-      showUpdateInstallingOverlay();
-      // Dá tempo do aviso aparecer antes do app fechar para instalar em segundo plano
-      setTimeout(() => window.electronAPI.restartAndInstallUpdate(), 1200);
-    });
-  }
+  if (btnRestart) btnRestart.addEventListener('click', restartAndInstallUpdate);
+  if (btnRestartSettings) btnRestartSettings.addEventListener('click', restartAndInstallUpdate);
+  if (btnCheck) btnCheck.addEventListener('click', runManualUpdateCheck);
+  if (btnCheckSidebar) btnCheckSidebar.addEventListener('click', runManualUpdateCheck);
 
   window.electronAPI.onUpdateStatus((data) => {
-    if (!banner || !updateText) return;
-
-    if (data.status === 'available') {
-      banner.style.display = 'flex';
-      if (updateIcon) updateIcon.textContent = '📥';
-      updateText.textContent = `Nova versão ${data.version || ''} encontrada! Baixando atualização...`;
-      if (btnRestart) btnRestart.style.display = 'none';
+    if (!data || !data.status) return;
+    if (data.status === 'checking') {
+      setUpdatePanelStatus('Verificando se existe uma nova versão...', 'busy');
+      if (banner) banner.style.display = 'none';
+    } else if (data.status === 'available') {
+      setUpdateBanner(true, '📥', `Nova versão ${data.version || ''} encontrada! Baixando atualização...`, false);
+      setUpdatePanelStatus(`Nova versão ${data.version || ''} encontrada! Baixando automaticamente...`, 'busy');
     } else if (data.status === 'downloading') {
-      banner.style.display = 'flex';
-      if (updateIcon) updateIcon.textContent = '⏳';
-      updateText.textContent = `Baixando atualização: ${data.percent || 0}% concluído...`;
-      if (btnRestart) btnRestart.style.display = 'none';
+      setUpdateBanner(true, '⏳', `Baixando atualização: ${data.percent || 0}% concluído...`, false);
+      setUpdatePanelStatus(`Baixando atualização: ${data.percent || 0}% concluído...`, 'busy');
     } else if (data.status === 'downloaded') {
-      banner.style.display = 'flex';
-      if (updateIcon) updateIcon.textContent = '🚀';
-      updateText.textContent = `Versão ${data.version || ''} pronta para instalar!`;
-      if (btnRestart) btnRestart.style.display = 'inline-block';
+      setUpdateBanner(true, '🚀', `Versão ${data.version || ''} pronta para instalar!`, true);
+      setUpdatePanelStatus(`Versão ${data.version || ''} baixada e pronta para instalar. Clique em "Reiniciar e Instalar" quando quiser.`, 'ok');
+    } else if (data.status === 'not-available') {
+      setUpdateBanner(false);
+      setUpdatePanelStatus(`Você já está na versão mais recente (${data.version || currentAppVersion}).`, 'ok');
     } else if (data.status === 'error') {
       console.warn('Auto-updater desktop:', data.message);
+      setUpdateBanner(false);
+      setUpdatePanelStatus('Falha ao verificar atualização: ' + (data.message || 'erro desconhecido'), 'error');
     }
   });
 }
@@ -3036,6 +3113,7 @@ async function confirmEditCardModal() {
         if (btnConfirm) btnConfirm.disabled = false;
         return;
       }
+      await dbSync.setCustomLink(item, rawLink);
       item.customLink = rawLink || null;
       if (state.modalItem && state.modalItem.id === item.id) {
         fillModalExtras(state.modalItem);
@@ -4493,6 +4571,22 @@ async function fetchImportOptions() {
   }
 }
 
+/** Salva a URL de origem como link do modelo (localStorage + SQLite), igual à edição de dados. */
+async function applyImportedUrlLinks(imported) {
+  const list = (imported || []).filter(i => i && i.customLink && isValidModelLink(i.customLink));
+  if (!list.length) return;
+  for (const info of list) {
+    const model = state.models.find(m => m.fullDiskPath && info.path
+      && String(m.fullDiskPath).toLowerCase() === String(info.path).toLowerCase())
+      || state.models.find(m => isSameFolderName(m.folderName, info.folderName)
+        && String(m.path || m.name) === String(info.relPath || info.name));
+    if (!model) continue;
+    setModelLink(model, info.customLink);
+    await dbSync.setCustomLink(model, info.customLink);
+    model.customLink = info.customLink;
+  }
+}
+
 async function confirmImportUrl() {
   const { btnConfirm, dest, sub, input } = getImportEls();
   const opts = importUrlState.options;
@@ -4516,13 +4610,17 @@ async function confirmImportUrl() {
       setImportStatus('Importado com sucesso: ' + (res.imported || []).map(f => f.name).join(', '), 'ok');
       showToast((res.imported || []).length + ' arquivo(s) importado(s). Atualizando biblioteca...', 'success');
       await refreshLibrary();
+      await applyImportedUrlLinks(res.imported);
       setTimeout(closeImportUrlModal, 800);
     } else {
       const errs = (res && res.errors) || [];
       const okCount = (res && res.imported || []).length;
       const msg = (okCount ? okCount + ' importado(s). ' : '') + (errs.length ? 'Falhas: ' + errs.map(e => e.name + ': ' + e.message).join('; ') : (res && res.message) || 'Falha na importação.');
       setImportStatus(msg, errs.length ? 'error' : 'ok');
-      if (okCount) { await refreshLibrary(); }
+      if (okCount) {
+        await refreshLibrary();
+        await applyImportedUrlLinks(res.imported);
+      }
     }
   } catch (err) {
     console.error('Import error:', err);

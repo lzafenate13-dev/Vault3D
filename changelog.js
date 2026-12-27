@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.14',
+    date: '2026-12-27',
+    title: 'Link da URL importada e botão Verificar Atualização',
+    items: [
+      { icon: 'tag', title: 'URL de origem salva ao importar', text: 'Modelos importados por URL (MakerWorld/Printables) agora gravam o link da página de origem como link personalizado no SQLite e no localStorage, exatamente como na edição dos dados do modelo.' },
+      { icon: 'settings', title: 'Botão Verificar Atualização', text: 'Novo botão na sidebar e em Configurações → Atualizações do aplicativo: verifica se existe versão nova, baixa automaticamente e mostra o status sem precisar fechar e reabrir o Vault3D.' },
+      { icon: 'shield', title: 'Edição de link sincronizada', text: 'Ao editar o link de um modelo, ele também é gravado no SQLite (além do localStorage), mantendo favoritos e links no mesmo banco.' }
+    ]
+  },
+  {
     version: '1.7.13',
     date: '2026-12-26',
     title: 'Correção do link de download do MakerWorld',

@@ -461,6 +461,16 @@ async function importModelFromUrl(payload) {
         downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
       }
       const dl = await downloadToFile(downloadUrl, destPath, { 'User-Agent': 'Vault3D' });
+      // Grava a URL de origem como link personalizado do arquivo, igual à edição de dados do modelo.
+      // A chave precisa ser idêntica à do renderizador (library-db.js:getModelCacheKey).
+      const st = fs.statSync(destPath);
+      const ext = path.extname(name).toLowerCase().replace('.', '');
+      const folderName = folderNameOf(baseDir);
+      const relPath = path.relative(baseDir, destPath).replace(/\\/g, '/');
+      const lastModified = Math.round(st.mtimeMs);
+      const metaKey = `${ext === '3mf' ? 's4:' : ''}${folderName}:${relPath}:${st.size}:${lastModified}`;
+      vaultDb.upsertModel({ key: metaKey, folderName, relPath, name, ext, size: st.size, lastModified });
+      vaultDb.setCustomLink(metaKey, url);
       // try download thumbnail
       let thumbPath = null;
       if (file.previewUrl) {
@@ -474,7 +484,7 @@ async function importModelFromUrl(payload) {
         } catch (_) {}
       }
       vaultDb.addImportHistory({ source: file.source, url, modelName: name, folderPath: destPath, status: 'ok', message: '' });
-      imported.push({ name, path: destPath, size: dl.size, source: file.source, thumbnailPath: thumbPath });
+      imported.push({ name, path: destPath, size: dl.size, source: file.source, thumbnailPath: thumbPath, customLink: url, metaKey, folderName, relPath, lastModified });
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       vaultDb.addImportHistory({ source: file.source || '', url, modelName: file.name || '', folderPath: destDir, status: 'error', message: msg });
@@ -637,16 +647,32 @@ ipcMain.handle('get-app-version', () => {
   return app.getVersion();
 });
 
-// 2. Forçar verificação de atualizações
+// 2. Forçar verificação de atualizações (sem reiniciar o aplicativo)
+let updateCheckPromise = null;
 ipcMain.handle('check-for-updates', async () => {
   if (!app.isPackaged) {
-    return { success: false, message: 'Auto-update desativado em ambiente de desenvolvimento local.' };
+    return { success: false, devMode: true, message: 'Auto-update desativado em ambiente de desenvolvimento local.' };
   }
   try {
-    const result = await autoUpdater.checkForUpdates();
-    return { success: true, result };
+    // Evita duas verificações simultâneas se o botão for clicado repetidamente
+    if (!updateCheckPromise) updateCheckPromise = autoUpdater.checkForUpdates();
+    const result = await updateCheckPromise;
+    const availableVersion = result && result.updateInfo && result.updateInfo.version;
+    const available = !!availableVersion && availableVersion !== app.getVersion();
+    return {
+      success: true,
+      available,
+      currentVersion: app.getVersion(),
+      availableVersion: availableVersion || app.getVersion(),
+      message: available
+        ? `Nova versão ${availableVersion} encontrada! O download começou automaticamente.`
+        : `Você já está na versão mais recente (${app.getVersion()}).`,
+      result
+    };
   } catch (err) {
-    return { success: false, message: err.message };
+    return { success: false, message: err && err.message ? err.message : 'Falha ao verificar atualização.' };
+  } finally {
+    updateCheckPromise = null;
   }
 });
 
