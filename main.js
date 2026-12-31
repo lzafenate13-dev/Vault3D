@@ -9,6 +9,8 @@ const guards = require('./file-guards');
 const { isTestModeEnabled, TEST_MODE_ARG } = require('./test-mode');
 const vaultDb = require('./db');
 const { extractDownloadUrl } = require('./makerworld-api');
+const { findScadFiles, downloadMakerworldScad } = require('./makerworld-scad');
+const { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, openInOpenSCAD } = require('./openscad-runner');
 
 app.name = 'Vault3D';
 
@@ -282,10 +284,13 @@ async function makerworldGetOptions(url) {
   }
   if (!instances.length) instances = [{ id: modelId, profileId: modelId, title: title }];
   const alphanumericModelId = String(design.modelId || modelId);
+  const scadFiles = findScadFiles(design);
   return {
     source: 'makerworld',
     modelId: alphanumericModelId,
     title,
+    scadFiles,
+    parametric: scadFiles.length > 0,
     files: instances.map(inst => {
       const instanceId = String(inst.id || inst.profileId || modelId);
       const profileId = String(inst.profileId || inst.id || modelId);
@@ -642,6 +647,199 @@ ipcMain.handle('import-get-options', async (e, url) => { await dbReady; return a
 ipcMain.handle('import-test-token', async (e, candidate) => { await dbReady; return await testMakerworldToken(candidate); });
 ipcMain.handle('bambu-login-start', async (e, payload) => { await dbReady; return await bambuLoginStart(payload || {}); });
 ipcMain.handle('bambu-login-verify', async (e, payload) => { await dbReady; return await bambuLoginVerify(payload || {}); });
+
+// ---------- Personalização de modelos .scad (OpenSCAD / Parametric Model Maker) ----------
+function scadSessionDir(key) {
+  const dir = path.join(app.getPath('userData'), 'openscad', 'sessions', sanitizeFileName(key || 'design'));
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function writeScadSession(scadText, fileName, companionFiles, key) {
+  const dir = scadSessionDir(key);
+  for (const entry of fs.readdirSync(dir)) {
+    try { fs.rmSync(path.join(dir, entry), { recursive: true, force: true }); } catch (_) {}
+  }
+  const finalName = sanitizeFileName(fileName || 'model.scad').replace(/\.scad$/i, '') + '.scad';
+  const scadPath = path.join(dir, finalName);
+  fs.writeFileSync(scadPath, String(scadText || ''), { encoding: 'utf8' }); // sem BOM
+  let companionCount = 0;
+  for (const f of (Array.isArray(companionFiles) ? companionFiles : [])) {
+    const rel = String(f.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel || rel.includes('..') || rel.includes('__MACOSX/') || rel.length > 200) continue;
+    const dest = path.join(dir, rel);
+    try {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, f.data);
+      companionCount++;
+    } catch (_) {}
+  }
+  return { scadPath, fileName: finalName, companionCount };
+}
+
+function collectLocalScadCompanions(scadPath, maxFiles = 120) {
+  const dir = path.dirname(scadPath);
+  const base = path.basename(scadPath).toLowerCase();
+  const files = [];
+  function walk(folder, prefix, depth) {
+    if (depth > 3 || files.length >= maxFiles) return;
+    let entries;
+    try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch (_) { return; }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) return;
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(folder, entry.name);
+      const rel = prefix ? prefix + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) { walk(full, rel, depth + 1); continue; }
+      if (!entry.isFile() || rel.toLowerCase() === base) continue;
+      if (!/\.(scad|stl|3mf|svg|png|jpg|jpeg|dxf|json|csv|txt|ttf|otf|font|amf|obj|off)$/i.test(entry.name)) continue;
+      try {
+        const st = fs.statSync(full);
+        if (st.size > 25 * 1024 * 1024) continue;
+        files.push({ name: rel, data: fs.readFileSync(full) });
+      } catch (_) {}
+    }
+  }
+  walk(dir, '', 0);
+  return files;
+}
+
+ipcMain.handle('openscad-read-scad', async (e, scadPath) => {
+  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: arquivo .scad exigido.' };
+  try {
+    const text = fs.readFileSync(scadPath, 'utf8');
+    return { ok: true, text };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('openscad-detect', async (e, exePath) => {
+  const found = findOpenSCAD(exePath);
+  if (!found) return { found: false, exe: '', version: '' };
+  return { found: true, exe: found.exe, version: await getOpenSCADVersion(found.exe) };
+});
+
+ipcMain.handle('openscad-download-scad', async (e, payload) => {
+  await dbReady;
+  const p = payload || {};
+  const url = String(p.url || '').trim();
+  let modelId = String(p.modelId || '').trim();
+  let file = p.file || {};
+  if (!modelId && url) {
+    try { modelId = extractMakerWorldModelId(url); } catch (_) {}
+  }
+  if (!modelId) return { ok: false, error: 'Não foi possível identificar o modelo MakerWorld.' };
+  if (!file.name) file = (p.scadFiles && p.scadFiles[0]) || file;
+  const token = String(p.token || (vaultDb.getSetting('makerworld_token') || '')).trim();
+  const region = vaultDb.getSetting('makerworld_region') || '';
+  const result = await downloadMakerworldScad({ modelId, file, token, region });
+  const session = writeScadSession(result.scadText, result.fileName, result.companionFiles, 'mw-' + modelId);
+  return { ok: true, ...session, sourceUrl: url };
+});
+
+ipcMain.handle('openscad-import-local', async (e, payload) => {
+  await dbReady;
+  const explicit = payload && payload.scadPath;
+  let scadPath = explicit;
+  if (!scadPath) {
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: 'Abrir arquivo .scad (OpenSCAD)',
+      filters: [{ name: 'OpenSCAD (*.scad)', extensions: ['scad'] }],
+      properties: ['openFile']
+    });
+    if (picked.canceled || !picked.filePaths || !picked.filePaths.length) return { canceled: true };
+    scadPath = picked.filePaths[0];
+  }
+  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: selecione um arquivo .scad.' };
+  try {
+    const scadText = fs.readFileSync(scadPath, 'utf8');
+    const companions = collectLocalScadCompanions(scadPath);
+    const session = writeScadSession(scadText, path.basename(scadPath), companions, 'local-' + Date.now());
+    return { ok: true, ...session };
+  } catch (err) {
+    return { ok: false, error: 'Não foi possível ler o arquivo .scad: ' + (err && err.message ? err.message : String(err)) };
+  }
+});
+
+ipcMain.handle('openscad-render', async (e, payload) => {
+  await dbReady;
+  const p = payload || {};
+  if (!guards.isScadFilePath(p.scadPath)) return { ok: false, error: 'Caminho de arquivo .scad inválido.' };
+  const renderId = sanitizeFileName(p.renderId || ('r-' + Date.now() + '-' + Math.random().toString(36).slice(2))).replace(/[^A-Za-z0-9_-]/g, '');
+  const ext = String(p.format || '3mf').toLowerCase() === 'stl' ? 'stl' : '3mf';
+  const outputPath = path.join(app.getPath('userData'), 'openscad', 'renders', `${renderId}.${ext}`);
+  const result = await runOpenSCAD({
+    scadPath: p.scadPath,
+    overridesText: p.overridesText,
+    outputPath,
+    format: ext,
+    timeoutMs: p.timeoutMs,
+    renderId,
+    exePath: p.exePath || (vaultDb.getSetting('openscad_path') || '')
+  });
+  if (!result.ok) return result;
+  return { ok: true, outputPath, size: result.size, log: result.log, exe: result.exe, renderId };
+});
+
+ipcMain.handle('openscad-abort', async (e, renderId) => { abortRender(String(renderId || '')); return true; });
+
+ipcMain.handle('openscad-open-editor', async (e, payload) => {
+  const exePath = (payload && payload.exePath) || vaultDb.getSetting('openscad_path') || '';
+  const scadPath = (payload && payload.scadPath) || '';
+  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Arquivo .scad inválido.' };
+  const ok = openInOpenSCAD(scadPath, exePath);
+  return { ok, error: ok ? '' : 'OpenSCAD não encontrado para abrir o editor.' };
+});
+
+ipcMain.handle('openscad-save-model', async (e, payload) => {
+  await dbReady;
+  const p = payload || {};
+  const renderPath = String(p.renderPath || '');
+  if (!guards.isModelFilePath(renderPath)) return { ok: false, message: 'Arquivo renderizado inválido.' };
+  const name = String(p.fileName || '').trim();
+  if (!guards.isValidModelFileName(name)) return { ok: false, message: 'Nome de arquivo inválido (use .stl ou .3mf).' };
+  if (!/\.(stl|3mf)$/i.test(name)) return { ok: false, message: 'O arquivo salvo deve terminar em .stl ou .3mf.' };
+  let baseDir = String(p.diskPath || '').trim();
+  const folderRec = vaultDb.listFolders().find(f => f.id === p.folderId);
+  if (!baseDir && folderRec && folderRec.diskPath) baseDir = folderRec.diskPath;
+  let isBaseDir = false;
+  try { isBaseDir = !!baseDir && fs.statSync(baseDir).isDirectory(); } catch (_) { isBaseDir = false; }
+  if (!isBaseDir) return { ok: false, message: 'Pasta de destino não encontrada no disco. Reconecte a pasta na biblioteca.' };
+  if (folderRec && folderRec.diskPath !== baseDir) vaultDb.upsertFolder({ ...folderRec, diskPath: baseDir });
+  const sub = String(p.subPath || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
+  const destDir = sub ? path.join(baseDir, sub) : baseDir;
+  try {
+    await fs.promises.mkdir(destDir, { recursive: true });
+    let destPath = path.join(destDir, name);
+    if (fs.existsSync(destPath)) {
+      const ext = path.extname(name);
+      const stem = name.slice(0, name.length - ext.length);
+      destPath = path.join(destDir, stem + '-' + Date.now() + ext);
+    }
+    await fs.promises.copyFile(renderPath, destPath);
+    const finalName = path.basename(destPath);
+    const st = fs.statSync(destPath);
+    const ext = path.extname(finalName).toLowerCase().replace('.', '');
+    const folderName = folderNameOf(baseDir);
+    const relPath = path.relative(baseDir, destPath).replace(/\\/g, '/');
+    const lastModified = Math.round(st.mtimeMs);
+    const metaKey = `${ext === '3mf' ? 's4:' : ''}${folderName}:${relPath}:${st.size}:${lastModified}`;
+    const url = String(p.customLink || '').trim();
+    vaultDb.upsertModel({ key: metaKey, folderName, relPath, name: finalName, ext, size: st.size, lastModified });
+    if (url && /^https?:\/\//i.test(url)) vaultDb.setCustomLink(metaKey, url);
+    vaultDb.addImportHistory({ source: 'openscad', url, modelName: finalName, folderPath: destPath, status: 'ok', message: '' });
+    return {
+      ok: true,
+      path: destPath,
+      imported: [{ name: finalName, path: destPath, size: st.size, source: 'openscad', customLink: url, metaKey, folderName, relPath, lastModified }]
+    };
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    vaultDb.addImportHistory({ source: 'openscad', url: String(p.customLink || ''), modelName: name, folderPath: destDir, status: 'error', message: msg });
+    return { ok: false, message: msg };
+  }
+});
 
 ipcMain.handle('get-app-version', () => {
   return app.getVersion();

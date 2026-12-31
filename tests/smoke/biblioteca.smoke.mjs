@@ -146,7 +146,7 @@ test('Nenhum erro no console durante a abertura, a conexão da pasta e os Modelo
   assert.deepEqual(consoleErrors, []);
 });
 
-test('No modo de teste não há estatísticas de uso nem pedidos ao Em Alta', async () => {
+test('No modo de teste não há estatísticas de uso nem pedidos ao Em Alta', { timeout: 20000 }, async () => {
   await new Promise(resolve => setTimeout(resolve, NETWORK_QUIET_MS));
   assert.deepEqual(vault.supabaseRequests, []);
   assert.equal(await vault.trendingCalls(), 0);

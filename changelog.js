@@ -6,6 +6,16 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.15',
+    date: '2026-12-31',
+    title: 'Personalizar modelos .scad com OpenSCAD e prévia 3D',
+    items: [
+      { icon: 'layers', title: 'Customizador de parâmetros .scad', text: 'Modelos do Parametric Model Maker do MakerWorld e arquivos .scad locais abrem com os campos do Customizer (abas, sliders, listas, cores, booleanos), prévia 3D ao vivo e salvamento direto de 3MF/STL na pasta conectada.' },
+      { icon: 'settings', title: 'OpenSCAD instalado, sem servidor', text: 'O app detecta automaticamente o OpenSCAD local, compila o .scad com os parâmetros escolhidos e grava o resultado no SQLite com o link de origem, sem depender de serviços externos.' },
+      { icon: 'shield', title: 'Fallback para .scad protegido', text: 'Quando o autor protege o código no MakerWorld, use "Abrir arquivo .scad local" depois de baixar o .scad no site para continuar personalizando e salvando o 3MF.' }
+    ]
+  },
+  {
     version: '1.7.14',
     date: '2026-12-27',
     title: 'Link da URL importada e botão Verificar Atualização',

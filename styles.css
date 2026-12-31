@@ -3612,6 +3612,52 @@ body.dashboard-body {
 .import-url-status.ok { color:#7ee2a0; }
 @media (max-width: 720px){ .import-url-row{flex-direction:column;} .import-dest-grid{grid-template-columns:1fr;} }
 
+/* Personalização de modelos .scad (OpenSCAD) */
+.scad-entry-box { margin:10px 0 12px; padding:12px 14px; border-radius:10px; border:1px solid rgba(122,162,255,.22); background:rgba(122,162,255,.06); }
+.scad-entry-title { font-size:13px; font-weight:700; color:#e8ecf5; margin-bottom:4px; }
+.scad-entry-hint { font-size:11.5px; color:var(--text-muted,#aab); line-height:1.5; margin:0 0 10px; }
+.scad-entry-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.scad-entry-actions .btn { white-space:nowrap; }
+.scad-customizer-dialog { max-width:1120px; width:94vw; max-height:92vh; display:flex; flex-direction:column; }
+.scad-customizer-body { overflow:auto; max-height:calc(92vh - 140px); }
+.scad-env-bar { padding:8px 12px; border-radius:8px; margin-bottom:12px; font-size:12px; background:rgba(122,162,255,.08); border:1px solid rgba(122,162,255,.2); color:#cbd5e1; }
+.scad-env-bar.ok { border-color:rgba(126,226,160,.35); color:#9df0bb; background:rgba(126,226,160,.08); }
+.scad-env-bar.error { border-color:rgba(255,138,138,.35); color:#ff9b9b; background:rgba(255,138,138,.08); }
+.scad-customizer-grid { display:grid; grid-template-columns:minmax(270px,1fr) minmax(320px,1.25fr); gap:14px; }
+.scad-params-pane, .scad-preview-pane { display:flex; flex-direction:column; min-width:0; border:1px solid rgba(255,255,255,.08); border-radius:10px; background:rgba(255,255,255,.02); overflow:hidden; }
+.scad-pane-title { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; font-size:12px; font-weight:700; color:#e8ecf5; background:rgba(255,255,255,.03); border-bottom:1px solid rgba(255,255,255,.07); }
+.scad-link-btn { border:none; background:none; color:#9dc1ff; font-size:11px; cursor:pointer; padding:2px 4px; }
+.scad-link-btn:hover { text-decoration:underline; }
+.scad-params-list { max-height:440px; overflow:auto; padding:10px 12px; }
+.scad-param-section { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#9dc1ff; margin:12px 0 6px; padding-bottom:4px; border-bottom:1px solid rgba(255,255,255,.06); }
+.scad-param-section:first-child { margin-top:0; }
+.scad-param-row { padding:8px 0; border-bottom:1px solid rgba(255,255,255,.04); }
+.scad-param-label { display:flex; justify-content:space-between; gap:8px; font-size:12px; color:#e2e8f0; margin-bottom:4px; }
+.scad-param-label code { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#9dc1ff; }
+.scad-param-desc { font-size:11px; color:var(--text-muted,#aab); margin:0 0 5px; line-height:1.4; }
+.scad-param-input, .scad-param-row select, .scad-param-row input[type="text"], .scad-param-row input[type="number"] { width:100%; min-height:34px; padding:5px 8px; border-radius:7px; border:1px solid rgba(255,255,255,.14); background:#0f172a; color:#e8ecf5; font-size:12px; box-sizing:border-box; }
+.scad-param-row input[type="range"] { width:100%; accent-color:#5ea0ff; }
+.scad-param-slider-head { display:flex; align-items:center; gap:8px; }
+.scad-param-slider-head input[type="range"] { flex:1; }
+.scad-param-slider-head input[type="number"] { width:82px; flex:0 0 auto; }
+.scad-param-check { display:flex; align-items:center; gap:8px; font-size:12px; color:#e2e8f0; cursor:pointer; }
+.scad-param-check input { width:16px; height:16px; accent-color:#5ea0ff; }
+.scad-no-params { font-size:12px; color:var(--text-muted,#aab); line-height:1.5; }
+.scad-preview-meta { font-weight:400; font-size:11px; color:var(--text-muted,#aab); }
+.scad-preview-stage { position:relative; height:440px; background:radial-gradient(circle at 50% 40%,#16223a 0%,#0a1020 75%); }
+.scad-preview-stage canvas { width:100%; height:100%; display:block; }
+.scad-preview-overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:16px; font-size:12px; color:#cbd5e1; background:rgba(6,10,22,.55); }
+.scad-preview-overlay[hidden] { display:none; }
+.scad-preview-log { max-height:110px; overflow:auto; padding:8px 12px; font-family:ui-monospace,Consolas,monospace; font-size:11px; white-space:pre-wrap; color:#ff9b9b; background:rgba(255,138,138,.08); border-top:1px solid rgba(255,138,138,.2); }
+.scad-preview-actions { display:flex; gap:8px; flex-wrap:wrap; padding:9px 12px; border-top:1px solid rgba(255,255,255,.07); }
+.scad-save-grid { display:grid; grid-template-columns:1fr 1.4fr 1fr 1fr; gap:10px; margin-top:14px; }
+@media (max-width: 900px){
+  .scad-customizer-grid { grid-template-columns:1fr; }
+  .scad-save-grid { grid-template-columns:1fr 1fr; }
+  .scad-preview-stage { height:300px; }
+}
+@media (max-width: 560px){ .scad-save-grid { grid-template-columns:1fr; } }
+
 /* SQLite status + token settings */
 .db-status-box { margin:14px 0; padding:12px 14px; border-radius:10px; background:rgba(122,162,255,.08); border:1px solid rgba(122,162,255,.18); font-size:12px; line-height:1.6; color:var(--text,#e8ecf5); }
 .db-status-box strong { color:#7ee2a0; }

@@ -55,6 +55,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   bambuLoginStart: (payload) => ipcRenderer.invoke('bambu-login-start', payload),
   bambuLoginVerify: (payload) => ipcRenderer.invoke('bambu-login-verify', payload),
 
+  // Personalização de parâmetros .scad com OpenSCAD local
+  openscadDetect: (exePath) => ipcRenderer.invoke('openscad-detect', exePath),
+  openscadReadScad: (scadPath) => ipcRenderer.invoke('openscad-read-scad', scadPath),
+  openscadDownloadScad: (payload) => ipcRenderer.invoke('openscad-download-scad', payload),
+  openscadImportLocal: (payload) => ipcRenderer.invoke('openscad-import-local', payload),
+  openscadRender: (payload) => ipcRenderer.invoke('openscad-render', payload),
+  openscadAbort: (renderId) => ipcRenderer.invoke('openscad-abort', renderId),
+  openscadOpenEditor: (payload) => ipcRenderer.invoke('openscad-open-editor', payload),
+  openscadSaveModel: (payload) => ipcRenderer.invoke('openscad-save-model', payload),
+
   // Abrir arquivo 3D diretamente no Fatiador associado (Bambu Studio, OrcaSlicer, Cura, etc.)
   // slicerId opcional: fatiador escolhido no menu do card (sem ele, vale o padrão configurado)
   openInSlicer: (filePath, slicerId) => ipcRenderer.invoke('open-in-slicer', filePath, slicerId),

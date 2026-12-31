@@ -872,6 +872,16 @@
         <label class="edit-card-label" id="importFilesLabel" style="display:none;">Arquivos encontrados</label>
         <div class="import-files-list" id="importFilesList" style="display:none;"></div>
 
+        <div class="scad-entry-box" id="scadEntryBox">
+          <div class="scad-entry-title">Personalizar parâmetros (.scad) com OpenSCAD</div>
+          <p class="scad-entry-hint" id="scadEntryHint">Modelos criados no Parametric Model Maker podem ser ajustados aqui com visualização 3D e salvos diretamente como 3MF/STL. Também é possível abrir um arquivo .scad do computador.</p>
+          <div class="scad-entry-actions">
+            <button type="button" class="btn btn-primary" id="btnCustomizeScad" style="display:none;">Personalizar (.scad)</button>
+            <button type="button" class="btn-move-new" id="btnOpenLocalScad">Abrir arquivo .scad local</button>
+          </div>
+          <div class="import-url-status" id="scadEntryStatus" aria-live="polite"></div>
+        </div>
+
         <div class="import-dest-grid">
           <div>
             <label class="edit-card-label" for="importDestFolder">Pasta de destino</label>
@@ -892,6 +902,66 @@
       <div class="edit-card-foot">
         <button type="button" class="btn-move-new" id="btnCancelImportUrl">Cancelar</button>
         <button type="button" class="btn btn-primary" id="btnConfirmImportUrl" disabled>Importar selecionados</button>
+      </div>
+    </div>
+  </div>
+  <!-- Modal: Personalizar parâmetros .scad (OpenSCAD) -->
+  <div class="modal" id="scadCustomizerModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="scadCustomizerTitle">
+    <div class="modal-backdrop" id="scadCustomizerBackdrop"></div>
+    <div class="edit-card-dialog scad-customizer-dialog">
+      <div class="edit-card-head">
+        <div class="edit-card-head-text">
+          <h3 class="edit-card-title" id="scadCustomizerTitle">Personalizar modelo (.scad)</h3>
+          <p class="edit-card-sub" id="scadCustomizerSub">Ajuste os parâmetros, veja a prévia 3D e salve o 3MF/STL direto na pasta conectada.</p>
+        </div>
+        <button class="edit-card-close" id="btnCloseScadCustomizer" type="button" title="Fechar (Esc)" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="edit-card-body scad-customizer-body">
+        <div class="scad-env-bar" id="scadEnvBar">Verificando OpenSCAD...</div>
+        <div class="scad-customizer-grid">
+          <div class="scad-params-pane">
+            <div class="scad-pane-title">Parâmetros <button type="button" class="scad-link-btn" id="btnScadResetDefaults">Restaurar padrões</button></div>
+            <div class="scad-params-list" id="scadParamsList"></div>
+          </div>
+          <div class="scad-preview-pane">
+            <div class="scad-pane-title">Pré-visualização 3D <span class="scad-preview-meta" id="scadPreviewMeta"></span></div>
+            <div class="scad-preview-stage">
+              <canvas id="scadPreviewCanvas"></canvas>
+              <div class="scad-preview-overlay" id="scadPreviewOverlay">Aguardando parâmetros...</div>
+            </div>
+            <div class="scad-preview-log" id="scadPreviewLog" hidden></div>
+            <div class="scad-preview-actions">
+              <button type="button" class="btn-move-new" id="btnScadRender">Atualizar prévia</button>
+              <button type="button" class="btn-move-new" id="btnScadOpenEditor">Abrir .scad no OpenSCAD</button>
+            </div>
+          </div>
+        </div>
+        <div class="scad-save-grid">
+          <div>
+            <label class="edit-card-label" for="scadSaveFormat">Formato de saída</label>
+            <select id="scadSaveFormat" class="edit-card-name-input">
+              <option value="3mf">3MF (recomendado)</option>
+              <option value="stl">STL</option>
+            </select>
+          </div>
+          <div>
+            <label class="edit-card-label" for="scadSaveName">Nome do arquivo</label>
+            <input type="text" id="scadSaveName" class="edit-card-name-input" placeholder="modelo-personalizado.3mf" autocomplete="off" spellcheck="false">
+          </div>
+          <div>
+            <label class="edit-card-label" for="scadSaveFolder">Pasta de destino</label>
+            <select id="scadSaveFolder" class="edit-card-name-input"></select>
+          </div>
+          <div>
+            <label class="edit-card-label" for="scadSaveSub">Subpasta (opcional)</label>
+            <input type="text" id="scadSaveSub" class="edit-card-name-input" placeholder="ex.: personalizados" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="import-url-status" id="scadCustomizerStatus" aria-live="polite"></div>
+      </div>
+      <div class="edit-card-foot">
+        <button type="button" class="btn-move-new" id="btnCancelScadCustomizer">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="btnSaveScadModel" disabled>Salvar 3MF no Vault3D</button>
       </div>
     </div>
   </div>

@@ -10,6 +10,7 @@ import { startUsageTracking } from './usage-tracker.js';
 import { openFoldersDB, getModelCacheKey, getCachedThumbnail, saveCachedThumbnail, clearThumbnailCache, pruneThumbnailCache, renameFolderInThumbnailCache, renameThumbnailCacheKey, saveFolderToDB, removeFolderFromDB, getAllFoldersFromDB } from './library-db.js';
 import { loadFavorites, saveFavorites, applyFavorites, addFileFavorite, removeFileFavorite, renameFolderFavorites, favoriteKeyOf } from './favorites.js';
 import { getModelLink, setModelLink, applyModelLinks, renameFolderModelLinks, retargetModelLink, removeModelLinksForModels, isValidModelLink } from './custom-links.js';
+import { setupScadCustomizer, openScadCustomizerSession } from './app-scad-customizer.js';
 
 // ---- SQLite metadata bridge (main process) ----
 const dbApi = window.electronAPI || {};
@@ -4472,6 +4473,12 @@ function openImportUrlModal() {
   if (el.meta) { el.meta.style.display = 'none'; el.meta.textContent = ''; }
   if (el.sub) el.sub.value = '';
   if (el.btnConfirm) el.btnConfirm.disabled = true;
+  const btnCustomize = document.getElementById('btnCustomizeScad');
+  if (btnCustomize) btnCustomize.style.display = 'none';
+  const scadHint = document.getElementById('scadEntryHint');
+  if (scadHint) scadHint.textContent = 'Modelos criados no Parametric Model Maker podem ser ajustados aqui com visualização 3D e salvos diretamente como 3MF/STL. Também é possível abrir um arquivo .scad do computador.';
+  const scadStatus = document.getElementById('scadEntryStatus');
+  if (scadStatus) { scadStatus.textContent = ''; scadStatus.className = 'import-url-status'; }
   setImportStatus('', '');
   // populate folders
   if (el.dest) {
@@ -4519,6 +4526,18 @@ function renderImportOptions() {
   if (meta) {
     meta.style.display = 'block';
     meta.textContent = (opts.source || 'fonte') + ' · ' + (opts.title || '') + ' · ' + files.length + ' arquivo(s)';
+  }
+  const btnCustomize = document.getElementById('btnCustomizeScad');
+  const scadHint = document.getElementById('scadEntryHint');
+  const scadFiles = opts.scadFiles || [];
+  if (btnCustomize) btnCustomize.style.display = scadFiles.length ? '' : 'none';
+  if (scadHint) {
+    const protectedOnly = scadFiles.length > 0 && scadFiles.every(f => f.protected === true);
+    scadHint.textContent = protectedOnly
+      ? 'Este modelo tem ' + scadFiles.length + ' arquivo(s) .scad, mas o criador protegeu o código-fonte. Se o MakerWorld não liberar o download do .scad, abra "Personalizar" no site, baixe o arquivo e use "Abrir arquivo .scad local" para ajustar parâmetros e salvar o 3MF aqui.'
+      : scadFiles.length
+        ? 'Este modelo expõe ' + scadFiles.length + ' arquivo(s) .scad para personalização com o OpenSCAD instalado. Ajuste os parâmetros, veja a prévia 3D e salve o 3MF/STL direto na biblioteca.'
+        : 'Modelos criados no Parametric Model Maker podem ser ajustados aqui com visualização 3D e salvos diretamente como 3MF/STL. Também é possível abrir um arquivo .scad do computador.';
   }
   files.forEach((file, idx) => {
     const row = document.createElement('div');
@@ -4630,10 +4649,77 @@ async function confirmImportUrl() {
   }
 }
 
+function setScadEntryStatus(msg, type) {
+  const node = document.getElementById('scadEntryStatus');
+  if (!node) return;
+  node.textContent = msg || '';
+  node.className = 'import-url-status ' + (type || '');
+}
+
+async function startScadFromMakerWorld() {
+  const opts = importUrlState.options;
+  const scadFiles = (opts && opts.scadFiles) || [];
+  if (!opts || opts.source !== 'makerworld' || !scadFiles.length) {
+    setScadEntryStatus('Busque primeiro um modelo MakerWorld com arquivo .scad.', 'error');
+    return;
+  }
+  const btn = document.getElementById('btnCustomizeScad');
+  if (btn) { btn.disabled = true; btn.textContent = 'Baixando .scad...'; }
+  setScadEntryStatus('Baixando o arquivo .scad do MakerWorld...', '');
+  try {
+    const res = await dbApi.openscadDownloadScad({
+      url: (getImportEls().input?.value || '').trim(),
+      modelId: opts.modelId,
+      file: scadFiles[0],
+      scadFiles
+    });
+    if (!res || !res.ok) {
+      setScadEntryStatus('Falha: ' + ((res && res.error) || 'erro desconhecido'), 'error');
+      return;
+    }
+    setScadEntryStatus('', '');
+    closeImportUrlModal();
+    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName, sourceUrl: res.sourceUrl });
+  } catch (err) {
+    setScadEntryStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Personalizar (.scad)'; }
+  }
+}
+
+async function startScadFromLocal() {
+  const btn = document.getElementById('btnOpenLocalScad');
+  if (btn) { btn.disabled = true; btn.textContent = 'Abrindo...'; }
+  setScadEntryStatus('', '');
+  try {
+    const res = await dbApi.openscadImportLocal({});
+    if (!res || res.canceled) return;
+    if (!res.ok) { setScadEntryStatus('Erro: ' + (res.error || 'falha ao abrir .scad'), 'error'); return; }
+    closeImportUrlModal();
+    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName });
+  } catch (err) {
+    setScadEntryStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Abrir arquivo .scad local'; }
+  }
+}
+
 function setupImportUrlFeature() {
   const { btnFetch, btnClose, btnCancel, btnConfirm, backdrop, input } = getImportEls();
   const btnOpen = document.getElementById('btnImportUrl');
   if (btnOpen) btnOpen.addEventListener('click', openImportUrlModal);
+  document.getElementById('btnCustomizeScad')?.addEventListener('click', startScadFromMakerWorld);
+  document.getElementById('btnOpenLocalScad')?.addEventListener('click', startScadFromLocal);
+  setupScadCustomizer({
+    getFolders: () => state.folders,
+    getFolderDiskPath,
+    getActiveFolderId: () => state.activeFolderId,
+    onSaved: async (imported) => {
+      showToast('Modelo personalizado salvo na biblioteca. Atualizando...', 'success');
+      await refreshLibrary();
+      await applyImportedUrlLinks(imported);
+    }
+  });
   if (btnFetch) btnFetch.addEventListener('click', fetchImportOptions);
   if (btnClose) btnClose.addEventListener('click', closeImportUrlModal);
   if (btnCancel) btnCancel.addEventListener('click', closeImportUrlModal);
@@ -8109,6 +8195,7 @@ window.openViewerModal = openViewerModal;
 window.closeViewerModal = closeViewerModal;
 window.openEditCardModal = openEditCardModal;
 window.closeEditCardModal = closeEditCardModal;
+window.openScadCustomizerSession = openScadCustomizerSession;
 window.showToast = showToast;
 
 

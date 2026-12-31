@@ -66,7 +66,10 @@ test('Importação por URL grava o link de origem no SQLite e no localStorage', 
   assert.ok(row, 'modelo importado deve estar no SQLite');
   assert.equal(row.customLink, ORIGIN_URL);
 
-  // localStorage: mesmo link salvo pela edição de dados do modelo
+  // localStorage: mesmo link salvo pela edição de dados do modelo (após refreshLibrary)
+  await window.waitForFunction((url) => Object.values(
+    JSON.parse(localStorage.getItem('antigravity_3d_model_links') || '{}')
+  ).includes(url), ORIGIN_URL, { timeout: 10000 });
   const links = await window.evaluate(() => JSON.parse(localStorage.getItem('antigravity_3d_model_links') || '{}'));
   assert.equal(Object.values(links).includes(ORIGIN_URL), true, 'link deve estar no localStorage');
 

@@ -18,6 +18,15 @@ test('Só caminhos completos de arquivos STL/3MF/SVG são aceitos', () => {
   assert.equal(g.isModelFilePath(abs('x', 'a.stl\0.exe')), false);
 });
 
+test('Caminho de arquivo .scad para personalização: absoluto e com extensão .scad', () => {
+  assert.equal(g.isScadFilePath(abs('modelos', 'kit.scad')), true);
+  assert.equal(g.isScadFilePath(abs('modelos', 'kit.SCAD')), true);
+  assert.equal(g.isScadFilePath('kit.scad'), false);
+  assert.equal(g.isScadFilePath(abs('modelos', 'kit.stl')), false);
+  assert.equal(g.isScadFilePath(abs('modelos', 'kit.scad\0.exe')), false);
+  assert.equal(g.isScadFilePath(null), false);
+});
+
 test('Nome novo no renomear: só nome de arquivo 3D válido no Windows', () => {
   assert.equal(g.isValidModelFileName('Suporte de fone.stl'), true);
   assert.equal(g.isValidModelFileName('caixa (2).3mf'), true);

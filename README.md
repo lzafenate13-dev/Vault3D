@@ -9,6 +9,7 @@ Aplicativo para Windows que organiza, inspeciona e visualiza arquivos de impress
 - **100% local**: os arquivos 3D nunca saem do computador. O app lê as pastas que o usuário conecta.
 - **Banco SQLite local**: favoritos, links, pastas, token e histórico de importação ficam em `vault3d.db` na pasta de dados do app (com migração automática dos dados antigos). Em **Configurações → Banco local (SQLite)** você vê o status, o caminho e pode exportar uma cópia em JSON.
 - **Importar por URL**: baixe modelos direto de links do **Printables** ou **MakerWorld** para uma pasta conectada, escolhendo os arquivos `.3mf`/`.stl` e a subpasta de destino.
+- **Personalizar modelos paramétricos (.scad)**: ajuste parâmetros de modelos do *Parametric Model Maker* (ou de um `.scad` local) com prévia 3D usando o **OpenSCAD instalado no computador** e salve o `.3mf`/`.stl` direto na biblioteca.
 - **3MF com várias mesas**: miniatura de cada mesa, tempo e gramas de filamento, cores, autor, licença e origem (MakerWorld e MakerOnline).
 - **Visualizador 3D** (Three.js) com órbita, zoom e várias peças ao mesmo tempo.
 - **Abrir no fatiador**: detecta os fatiadores instalados, lembra o último usado em cada arquivo.
@@ -78,6 +79,19 @@ O site do MakerWorld **não tem tela de "gerar chave de API"** — o token é o 
 - confira se não há espaços ou quebras de linha no início/fim do valor copiado;
 - conta da região China (`bambulab.cn`) exige login/token dessa região (selecione **Região China** no login do app);
 - se o login do app informar CAPTCHA da Bambu Lab, aguarde algumas horas e tente de novo ou entre no site em um navegador e copie o cookie `token`.
+
+---
+
+## 🛠️ Personalizar modelos (.scad) com OpenSCAD
+
+No modal **Importar URL** há a área **Personalizar parâmetros (.scad) com OpenSCAD**:
+
+1. **De um modelo MakerWorld:** cole a URL do modelo, clique em **Buscar arquivos** e, quando o modelo tiver um `.scad` (*Parametric Model Maker*), o botão **Personalizar (.scad)** aparece. Ele baixa o script com o token da conta Bambu Lab, lê os parâmetros do Customizer (abas `/* [Nome] */`, descrições, sliders `[min:passo:max]`, listas `[opção:Rótulo]`, cores, booleanos, textos e vetores) e monta os campos automaticamente.
+2. **De um arquivo local:** clique em **Abrir arquivo .scad local** e selecione o `.scad` (arquivos auxiliares na mesma pasta, como `include <...>`, SVG, STL e fontes, são copiados junto para a renderização).
+3. Ajuste os parâmetros: a **pré-visualização 3D** é gerada pelo OpenSCAD instalado (detecção automática no Windows/macOS/Linux; também aceita `OPENSCAD_PATH`), com órbita, zoom e dimensões da peça. Use **Restaurar padrões**, **Atualizar prévia** ou **Abrir .scad no OpenSCAD** para editar o código no editor do OpenSCAD.
+4. Escolha **3MF** (recomendado) ou **STL**, a pasta conectada e a subpasta, e clique em **Salvar ... no Vault3D**. O arquivo é compilado com os parâmetros escolhidos, gravado no disco, registrado no SQLite e a URL de origem é salva como link personalizado.
+
+> **Modelos com `.scad` protegido:** alguns criadores no MakerWorld marcam o código como protegido, e a API não devolve o conteúdo do arquivo. Nesse caso, abra **Personalizar** no site do MakerWorld, baixe o `.scad` disponibilizado lá e use **Abrir arquivo .scad local** no Vault3D. A compilação e o salvamento continuam 100% locais, feitos pelo seu OpenSCAD.
 
 ---
 

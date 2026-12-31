@@ -3,6 +3,7 @@
 const path = require('path');
 
 const MODEL_EXT_RE = /\.(stl|3mf|svg)$/i;
+const SCAD_EXT_RE = /\.scad$/i;
 // Nomes reservados do Windows (CON, PRN, AUX, NUL, COM1..9, LPT1..9), com ou sem extensão
 const RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 const MAX_CHUNK_BYTES = 64 * 1024 * 1024;
@@ -13,6 +14,14 @@ function isModelFilePath(p) {
     && path.isAbsolute(p)
     && !p.includes('\0')
     && MODEL_EXT_RE.test(p);
+}
+
+function isScadFilePath(p) {
+  return typeof p === 'string'
+    && p.length > 0
+    && path.isAbsolute(p)
+    && !p.includes('\0')
+    && SCAD_EXT_RE.test(p);
 }
 
 // Nome novo de um Modelo: só o nome (sem pasta), extensão .stl/.3mf/.svg e válido no Windows
@@ -66,8 +75,10 @@ function isHttpUrl(url) {
 
 module.exports = {
   MODEL_EXT_RE,
+  SCAD_EXT_RE,
   MAX_CHUNK_BYTES,
   isModelFilePath,
+  isScadFilePath,
   isValidModelFileName,
   isValidCategoryName,
   isValidCategoryRelativePath,
