@@ -161,6 +161,18 @@ function getAllSettings() {
   for (const r of rows) out[r.key] = r.value;
   return out;
 }
+
+/**
+ * Configurações que podem sair do banco (janela, export em JSON): o token da Bambu Lab
+ * fica no SQLite e só é usado aqui no processo principal; a janela recebe a indicação
+ * de que existe um token salvo.
+ */
+function getPublicSettings() {
+  const out = getAllSettings();
+  out.makerworld_token_set = !!String(out.makerworld_token || '').trim();
+  delete out.makerworld_token;
+  return out;
+}
 function getSetting(key) {
   const rows = all('SELECT value FROM settings WHERE key = ?', [key]);
   return rows[0] ? rows[0].value : null;
@@ -301,7 +313,7 @@ function exportSnapshot() {
   return {
     exportedAt: new Date().toISOString(),
     info: getInfo(),
-    settings: getAllSettings(),
+    settings: getPublicSettings(),
     folders: listFolders(),
     models: getAllModelMeta(),
     importHistory: listImportHistory(200)
@@ -362,7 +374,7 @@ function importLegacy(payload) {
 
 module.exports = {
   initDb, closeDb, getInfo, getDbPath: () => dbPath,
-  getSetting, setSetting, getAllSettings,
+  getSetting, setSetting, getAllSettings, getPublicSettings,
   listFolders, upsertFolder, deleteFolder, renameFolderMeta,
   upsertModel, getAllModelMeta, setFavorite, bulkSetFavorite, setCustomLink, setNotes, deleteModelMeta,
   addImportHistory, listImportHistory,

@@ -657,9 +657,12 @@ function init() {
 
     btnModalOpenSlicer.addEventListener('click', () => {
       const modelToOpen = getModalSlicerTarget();
-      if (modelToOpen) {
-        openModelInSlicer(modelToOpen, btnModalOpenSlicer);
+      if (!modelToOpen) return;
+      if (isScadModel(modelToOpen)) {
+        openModelInScadCustomizer(modelToOpen, btnModalOpenSlicer);
+        return;
       }
+      openModelInSlicer(modelToOpen, btnModalOpenSlicer);
     });
 
     // Setinha ao lado do botão para abrir em outro fatiador
@@ -2854,7 +2857,7 @@ function renderEditCardCoverGrid() {
 
     btn.innerHTML = `
       <div class="edit-cover-thumb">
-        <img src="${imgSrc}" alt="${escapeHtml(opt.label)}" loading="lazy">
+        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(opt.label)}" loading="lazy">
       </div>
       <span class="edit-cover-check" aria-hidden="true">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
@@ -4503,7 +4506,7 @@ function openImportUrlModal() {
   // load saved token hint
   if (el.token && dbApi.dbGetSettings) {
     dbApi.dbGetSettings().then((settings) => {
-      if (settings && settings.makerworld_token) el.token.placeholder = 'Token salvo (deixe vazio para manter)';
+      if (settings && settings.makerworld_token_set) el.token.placeholder = 'Token salvo (deixe vazio para manter)';
     }).catch(() => {});
   }
   el.modal.style.display = 'flex';
@@ -4704,15 +4707,59 @@ async function startScadFromLocal() {
   }
 }
 
+/**
+ * "Selecionar .scad baixado e vincular": para modelos com o código protegido no MakerWorld.
+ * O usuário escolhe o .scad que baixou no site; o app copia para a pasta de destino,
+ * vincula a prévia e o link de origem e abre a personalização.
+ */
+async function linkLocalScadToModel() {
+  const btn = document.getElementById('btnLinkLocalScad');
+  const { dest, sub, input } = getImportEls();
+  const opts = importUrlState.options;
+  const folderId = dest?.value;
+  if (!opts || !folderId) {
+    setScadEntryStatus('Busque o modelo e escolha a pasta de destino antes de vincular o .scad.', 'error');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Vinculando...'; }
+  setScadEntryStatus('Escolha o arquivo .scad baixado do MakerWorld...', '');
+  try {
+    const selectedFolder = (state.folders || []).find(f => f.id === folderId);
+    const scadFile = (opts.scadFiles && opts.scadFiles[0]) || {};
+    const res = await dbApi.openscadLinkLocal({
+      url: (input?.value || '').trim(),
+      name: opts.title || scadFile.name || '',
+      folderId,
+      diskPath: selectedFolder ? getFolderDiskPath(selectedFolder) : '',
+      subPath: (sub?.value || '').trim(),
+      previewUrl: String(scadFile.thumbnailUrl || opts.previewUrl || '')
+    });
+    if (!res || res.canceled) return;
+    if (!res.ok) {
+      setScadEntryStatus('Falha: ' + ((res && res.error) || 'erro desconhecido'), 'error');
+      return;
+    }
+    setScadEntryStatus('', '');
+    closeImportUrlModal();
+    showToast('.scad vinculado ao modelo. Atualizando biblioteca...', 'success');
+    await refreshLibrary();
+    await applyImportedUrlLinks(res.imported);
+    const session = res.scadSession || {};
+    openScadCustomizerSession({ scadPath: session.scadPath, fileName: session.fileName, sourceUrl: res.sourceUrl });
+  } catch (err) {
+    setScadEntryStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Selecionar .scad baixado e vincular'; }
+  }
+}
+
 function setupImportUrlFeature() {
   const { btnFetch, btnClose, btnCancel, btnConfirm, backdrop, input } = getImportEls();
   const btnOpen = document.getElementById('btnImportUrl');
   if (btnOpen) btnOpen.addEventListener('click', openImportUrlModal);
   document.getElementById('btnCustomizeScad')?.addEventListener('click', startScadFromMakerWorld);
   document.getElementById('btnOpenLocalScad')?.addEventListener('click', startScadFromLocal);
-  document.getElementById('btnLinkLocalScad')?.addEventListener('click', () => {
-    electronAPI.invoke('openscad-link-local', { scadPath: scadPath });
-  });
+  document.getElementById('btnLinkLocalScad')?.addEventListener('click', linkLocalScadToModel);
   setupScadCustomizer({
     getFolders: () => state.folders,
     getFolderDiskPath,
@@ -4771,7 +4818,7 @@ async function refreshDatabaseSettings() {
     }
     if (tokenHint) {
       tokenHint.className = 'edit-card-hint';
-      tokenHint.textContent = settings && settings.makerworld_token
+      tokenHint.textContent = settings && settings.makerworld_token_set
         ? 'Token MakerWorld salvo no SQLite. Use "Testar token" para confirmar se a Bambu Lab ainda aceita. Deixe o campo vazio para manter o atual.'
         : 'Nenhum token salvo. Necessário apenas para baixar modelos do MakerWorld.';
     }
@@ -5043,6 +5090,62 @@ async function copyTextToClipboard(text) {
   }
 }
 
+const SCAD_BUTTON_ICON = `
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 21v-7"></path><path d="M4 10V3"></path>
+        <path d="M12 21v-9"></path><path d="M12 8V3"></path>
+        <path d="M20 21v-5"></path><path d="M20 12V3"></path>
+        <path d="M2 14h4"></path><path d="M10 8h4"></path><path d="M18 16h4"></path>
+      </svg>`;
+
+/** Modelo .scad (código do OpenSCAD): o botão abre a personalização de parâmetros, não o fatiador */
+function isScadModel(model) {
+  return Boolean(model && (model.type === 'scad' || /\.scad$/i.test(model.name || '')));
+}
+
+function scadCustomizeButtonHtml() {
+  return `
+    <div class="slicer-split">
+      <button class="btn-open-slicer btn-customize-scad" title="Personalizar parâmetros (.scad) com o OpenSCAD" type="button">
+        ${SCAD_BUTTON_ICON}
+        <span>Personalizar</span>
+      </button>
+    </div>`;
+}
+
+/**
+ * Abre a personalização (parâmetros do Customizer + prévia 3D) de um Modelo .scad da biblioteca.
+ */
+async function openModelInScadCustomizer(model, buttonEl) {
+  if (!model) return;
+  const fullPath = model.fullDiskPath || getModelDiskPath(model);
+  if (!fullPath) {
+    showToast('Não foi possível localizar o arquivo .scad no disco.', 'error');
+    return;
+  }
+  const origHtml = buttonEl ? buttonEl.innerHTML : '';
+  if (buttonEl) { buttonEl.disabled = true; buttonEl.innerHTML = '<span>Abrindo...</span>'; }
+  try {
+    const res = await dbApi.openscadImportLocal({ scadPath: fullPath });
+    if (!res || res.canceled) return;
+    if (!res.ok) {
+      showToast('Não foi possível abrir o .scad: ' + ((res && res.error) || 'erro desconhecido'), 'error');
+      return;
+    }
+    // O 3MF/STL gerado já nasce na pasta conectada deste modelo
+    const folder = (state.folders || []).find(f => isSameFolderName(f.name, model.folderName));
+    closeViewerModal();
+    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName, folderId: folder ? folder.id : '' });
+  } catch (err) {
+    showToast('Erro ao abrir o .scad: ' + (err && err.message ? err.message : String(err)), 'error');
+  } finally {
+    if (buttonEl) {
+      buttonEl.disabled = false;
+      if (buttonEl.isConnected) buttonEl.innerHTML = origHtml;
+    }
+  }
+}
+
 /**
  * Retorna o texto, a dica e o ícone do botão do Fatiador
  */
@@ -5114,6 +5217,7 @@ function getModalSlicerTarget() {
 /** Atualiza o nome do fatiador nos botões dos cards e do visualizador */
 function refreshSlicerLabels() {
   const apply = (btn, model, compact) => {
+    if (!btn || isScadModel(model)) return; // .scad: o botão personaliza, não abre fatiador
     const cfg = getSlicerButtonConfig(model);
     const html = `${cfg.icon}<span>${escapeHtml(compact ? cfg.cardText : cfg.text)}</span>`;
     btn.title = cfg.title;
@@ -5491,7 +5595,7 @@ function createModelCard(model) {
         </button>
       </div>
       ${model.thumbnailUrl 
-        ? `<img class="card-thumbnail" src="${model.thumbnailUrl}" alt="${escapeHtml(model.name)}" loading="lazy">` 
+        ? `<img class="card-thumbnail" src="${escapeHtml(model.thumbnailUrl)}" alt="${escapeHtml(model.name)}" loading="lazy">` 
         : `
           <div class="thumb-loader">
             <div class="spinner"></div>
@@ -5508,8 +5612,8 @@ function createModelCard(model) {
       </div>
       ${isSliced ? `
         <div class="card-slicer-info">
-          ${model.slicerData.printTimeFormatted ? `<span>⏱️ ${model.slicerData.printTimeFormatted}</span>` : ''}
-          ${model.slicerData.filamentGrams ? `<span>🧵 ${model.slicerData.filamentGrams}g ${model.slicerData.filamentType || ''}</span>` : ''}
+          ${model.slicerData.printTimeFormatted ? `<span>⏱️ ${escapeHtml(model.slicerData.printTimeFormatted)}</span>` : ''}
+          ${model.slicerData.filamentGrams ? `<span>🧵 ${escapeHtml(model.slicerData.filamentGrams)}g ${escapeHtml(model.slicerData.filamentType || '')}</span>` : ''}
         </div>
       ` : ''}
       <div class="card-meta">
@@ -5530,7 +5634,7 @@ function createModelCard(model) {
           <span class="card-folder-icon">📁</span>
           <span class="card-folder-name">${escapeHtml(folderInfo.name)}</span>
         </div>
-        ${slicerSplitHtml(slicerBtn, '', slicerKey)}
+        ${isScadModel(model) ? scadCustomizeButtonHtml() : slicerSplitHtml(slicerBtn, '', slicerKey)}
       </div>
     </div>
   `;
@@ -5543,6 +5647,10 @@ function createModelCard(model) {
     setupModelDraggable(btnOpenSlicer, () => model);
     btnOpenSlicer.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (isScadModel(model)) {
+        openModelInScadCustomizer(model, btnOpenSlicer);
+        return;
+      }
       openModelInSlicer(model, btnOpenSlicer);
     });
     wireSlicerCaret(card.querySelector('.btn-slicer-caret'), () => model, btnOpenSlicer);
@@ -6250,8 +6358,8 @@ function updateCardThumbnail(model) {
       if (cardBody) {
         let slicerDiv = cardBody.querySelector('.card-slicer-info');
         const slicerHtml = `
-          ${model.slicerData.printTimeFormatted ? `<span>⏱️ ${model.slicerData.printTimeFormatted}</span>` : ''}
-          ${model.slicerData.filamentGrams ? `<span>🧵 ${model.slicerData.filamentGrams}g ${model.slicerData.filamentType || ''}</span>` : ''}
+          ${model.slicerData.printTimeFormatted ? `<span>⏱️ ${escapeHtml(model.slicerData.printTimeFormatted)}</span>` : ''}
+          ${model.slicerData.filamentGrams ? `<span>🧵 ${escapeHtml(model.slicerData.filamentGrams)}g ${escapeHtml(model.slicerData.filamentType || '')}</span>` : ''}
         `;
         if (!slicerDiv) {
           slicerDiv = document.createElement('div');
@@ -6391,6 +6499,19 @@ function updateModalHeaderExtras() {
 
   if (modalSlicedChip) {
     modalSlicedChip.hidden = !(item.slicerData && item.slicerData.isSliced);
+  }
+
+  // Rodapé do visualizador: em um .scad o botão personaliza parâmetros e a setinha de fatiadores some
+  const scadFooter = isScadModel(item);
+  const modalCaret = document.querySelector('.slicer-split-modal .btn-slicer-caret');
+  if (modalCaret) modalCaret.style.display = scadFooter ? 'none' : '';
+  if (btnModalOpenSlicer) {
+    if (scadFooter) {
+      btnModalOpenSlicer.title = 'Personalizar parâmetros (.scad) com o OpenSCAD';
+      btnModalOpenSlicer.innerHTML = `${SCAD_BUTTON_ICON}<span>Personalizar</span>`;
+    } else {
+      refreshSlicerLabels();
+    }
   }
 
   const items = state.currentDisplayItems || [];
@@ -6671,7 +6792,7 @@ function renderModalAttachments(model, extras) {
       gridEl.querySelectorAll('.modal-attach-image').forEach(tile => {
         const item = items[parseInt(tile.dataset.index, 10)];
         const url = item && (item.thumbnailUrl || urls[item.path]);
-        if (url) tile.innerHTML = `<img src="${url}" alt="${escapeHtml(item.name)}" loading="lazy">`;
+        if (url) tile.innerHTML = `<img src="${escapeHtml(url)}" alt="${escapeHtml(item.name)}" loading="lazy">`;
         else tile.innerHTML = `<span class="modal-attach-ext">IMG</span>`;
       });
     });
@@ -6715,7 +6836,7 @@ async function openModalAttachment(model, item) {
     const effectiveSource = getEffectiveSource(model);
     const pageUrl = item.externalPageUrl || (effectiveSource && effectiveSource.url) || 'https://www.makeronline.com';
     showToast(`O MakerOnline exige login no site para baixar "${item.name}". Abrindo a página do modelo (seção Documentation)!`, 'info');
-    window.open(pageUrl, '_blank');
+    openExternalPage(pageUrl);
     return;
   }
 
@@ -6737,7 +6858,7 @@ async function openModalAttachment(model, item) {
     return;
   }
   if (item.kind === 'pdf') {
-    window.open(url, '_blank');
+    openExternalPage(url);
     return;
   }
   const a = document.createElement('a');
@@ -6820,9 +6941,9 @@ function renderPlatesList(plates) {
     const currentImg = plate.imageUrl || '';
 
     card.innerHTML = `
-      <span class="plate-square-num">${plate.id}</span>
+      <span class="plate-square-num">${escapeHtml(plate.id)}</span>
       ${currentImg 
-        ? `<img class="plate-square-img" src="${currentImg}" alt="${escapeHtml(plate.name)}">`
+        ? `<img class="plate-square-img" src="${escapeHtml(currentImg)}" alt="${escapeHtml(plate.name)}">`
         : `<div class="plate-square-placeholder"><span style="font-size: 1.4rem;">🖨️</span></div>`
       }
       <span class="plate-square-label" title="${escapeHtml(plate.fullName || plate.name)}"><span class="plate-square-text">${escapeHtml(plate.printTimeFormatted || plate.name)}</span>${colorDotsHtml(plate.colors, 4)}</span>
@@ -7418,7 +7539,19 @@ function formatBytes(bytes) {
 }
 
 function escapeHtml(str) {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Abre uma página fora do app só quando o endereço é http(s); devolve null caso contrário */
+function openExternalPage(url) {
+  const target = String(url || '').trim();
+  if (!/^https?:\/\//i.test(target)) return null;
+  return window.open(target, '_blank', 'noopener,noreferrer');
 }
 
 // ==========================================
@@ -8115,7 +8248,7 @@ function createTrendingCard(item) {
   const openModelPage = (e) => {
     if (e) e.stopPropagation();
     if (!item.url) return;
-    window.open(item.url, '_blank', 'noopener,noreferrer');
+    openExternalPage(item.url);
   };
 
   const openBtn = card.querySelector('.trending-open-btn');

@@ -53,7 +53,9 @@ test('Configurações exibem status do SQLite e salvam o token MakerWorld', { ti
   await window.locator('.toast-text', { hasText: 'Token MakerWorld salvo no SQLite.' }).waitFor({ state: 'visible', timeout: 5000 });
 
   const saved = await window.evaluate(() => window.electronAPI.dbGetSettings());
-  assert.equal(saved.makerworld_token, 'token-teste-vault3d');
+  // O token não sai do processo principal: a janela só sabe que existe um salvo
+  assert.equal(saved.makerworld_token, undefined);
+  assert.equal(saved.makerworld_token_set, true);
 
   await window.locator('#btnTestMakerworldToken').click();
   await window.locator('#settingsTokenHint.db-token-error').waitFor({ state: 'visible', timeout: 15000 });
@@ -95,7 +97,7 @@ test('Login embutido na conta Bambu Lab apresenta erro sem gravar token inválid
   await window.locator('#bambuLoginHint.db-token-error').waitFor({ state: 'visible', timeout: 15000 });
   assert.match(await window.locator('#bambuLoginHint').textContent(), /Bambu Lab recusou o login|Incorrect account or password/i);
   const settings = await window.evaluate(() => window.electronAPI.dbGetSettings());
-  assert.equal(settings.makerworld_token, '');
+  assert.equal(settings.makerworld_token_set, false);
 });
 
 test('Nenhum erro no console ao abrir importação e configurações', { timeout: 10000 }, () => {

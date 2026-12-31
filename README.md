@@ -91,6 +91,8 @@ No modal **Importar URL** há a área **Personalizar parâmetros (.scad) com Ope
 3. Ajuste os parâmetros: a **pré-visualização 3D** é gerada pelo OpenSCAD instalado (detecção automática no Windows/macOS/Linux; também aceita `OPENSCAD_PATH`), com órbita, zoom e dimensões da peça. Use **Restaurar padrões**, **Atualizar prévia** ou **Abrir .scad no OpenSCAD** para editar o código no editor do OpenSCAD.
 4. Escolha **3MF** (recomendado) ou **STL**, a pasta conectada e a subpasta, e clique em **Salvar ... no Vault3D**. O arquivo é compilado com os parâmetros escolhidos, gravado no disco, registrado no SQLite e a URL de origem é salva como link personalizado.
 
+Um `.scad` que já está em uma pasta conectada aparece na biblioteca como qualquer Modelo: no card dele, o botão **Personalizar** (no lugar de *Abrir no Fatiador*) abre esta mesma tela, com a pasta de destino já apontando para a pasta do modelo.
+
 > **Modelos com `.scad` protegido:** alguns criadores no MakerWorld marcam o código como protegido, e a API não devolve o conteúdo do arquivo. Nesse caso, abra **Personalizar** no site do MakerWorld, baixe o `.scad` disponibilizado lá e use **Abrir arquivo .scad local** no Vault3D. A compilação e o salvamento continuam 100% locais, feitos pelo seu OpenSCAD.
 
 ---

@@ -278,12 +278,15 @@
       });
     }
 
+    function escHtml(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
     function hBars(container, items) {
       const max = Math.max(1, ...items.map(i => i.value));
       container.innerHTML = items.length
         ? items.map(i => `
-            <div class="hrow" title="${i.name}: ${nf.format(i.value)}">
-              <span class="name">${i.name}</span>
+            <div class="hrow" title="${escHtml(i.name)}: ${nf.format(i.value)}">
+              <span class="name">${escHtml(i.name)}</span>
               <span class="track"><span class="fill" style="width:${(i.value / max) * 100}%"></span></span>
               <span class="num">${nf.format(i.value)}</span>
             </div>`).join('')

@@ -654,6 +654,9 @@ body.dashboard-body {
   transform: none;
 }
 .btn-open-slicer:hover svg { color: var(--accent); }
+/* Botão "Personalizar" dos cards .scad: mesma base do botão do fatiador, com destaque ciano */
+.btn-open-slicer.btn-customize-scad { border-color: var(--accent-line); color: var(--accent); }
+.btn-open-slicer.btn-customize-scad svg { color: var(--accent); }
 
 .card-rename-input-wrapper { background: var(--bg-main); border: 1px solid var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 

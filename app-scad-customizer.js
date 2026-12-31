@@ -10,6 +10,7 @@ import { parseScadParameters, serializeScadOverrides } from './openscad-parser.j
 
 const state = {
   session: null,
+  sessionFolderId: '',
   parameters: [],
   values: {},
   detected: null,
@@ -441,7 +442,7 @@ function populateSaveFolders() {
     sel.appendChild(opt);
     return;
   }
-  const activeFolderId = state.getActiveFolderId();
+  const activeFolderId = state.sessionFolderId || state.getActiveFolderId();
   for (const f of folders) {
     const diskPath = state.getFolderDiskPath(f);
     const opt = document.createElement('option');
@@ -456,6 +457,7 @@ function populateSaveFolders() {
 export function openScadCustomizerSession(session) {
   if (!session || !session.scadPath) return;
   state.session = session;
+  state.sessionFolderId = session.folderId || '';
   state.parameters = [];
   state.values = {};
   state.renderSeq++;

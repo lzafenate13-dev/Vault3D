@@ -657,7 +657,7 @@ export async function initAuth(onAuthenticated) {
 
   // Ouvinte de Deep Links para login automático (vault3d://)
   window.electronAPI.onAuthDeepLink(async (deepLinkUrl) => {
-    console.log('Deep link de autenticação capturado pelo app:', deepLinkUrl);
+    console.log('Deep link de autenticação capturado pelo app.');
     await handleExternalAuthUrl(deepLinkUrl);
   });
 

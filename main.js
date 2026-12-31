@@ -542,10 +542,11 @@ async function importModelFromUrl(payload) {
         url = result.sourceUrl;
       } else if (file.source === 'makerworld') {
         url = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
+        dl = await downloadToFile(url, destPath);
       } else {
         url = await printablesDownloadUrl(file.parentId, file.id);
+        dl = await downloadToFile(url, destPath);
       }
-      if (url) vaultDb.setCustomLink(result.source, url); // not used; set later below
       const st = fs.statSync(destPath);
       const ext = path.extname(name).toLowerCase().replace('.', '');
       const folderName = folderNameOf(baseDir);
@@ -704,7 +705,7 @@ async function getImportOptions(url) {
 // ---- Vault3D SQLite (metadata) ----
 ipcMain.handle('db-get-info', async () => { await dbReady; return vaultDb.getInfo(); });
 ipcMain.handle('db-export-snapshot', async () => { await dbReady; return vaultDb.exportSnapshot(); });
-ipcMain.handle('db-get-settings', async () => { await dbReady; return vaultDb.getAllSettings(); });
+ipcMain.handle('db-get-settings', async () => { await dbReady; return vaultDb.getPublicSettings(); });
 ipcMain.handle('db-set-setting', async (e, key, value) => { await dbReady; vaultDb.setSetting(String(key||''), value == null ? '' : String(value)); return true; });
 ipcMain.handle('db-list-folders', async () => { await dbReady; return vaultDb.listFolders(); });
 ipcMain.handle('db-upsert-folder', async (e, folder) => { await dbReady; vaultDb.upsertFolder(folder || {}); return true; });
@@ -783,6 +784,18 @@ function collectLocalScadCompanions(scadPath, maxFiles = 120) {
   return files;
 }
 
+/**
+ * Executável do OpenSCAD configurado no banco, aceito só se existir e tiver o nome do programa.
+ * Vazio faz o findOpenSCAD procurar em OPENSCAD_PATH, nas pastas padrão e no PATH.
+ * A janela nunca escolhe o programa a executar.
+ */
+function resolveOpenScadExe() {
+  const configured = String(vaultDb.getSetting('openscad_path') || '').trim();
+  if (!configured) return '';
+  if (!/^openscad(\.com|\.exe)?$/i.test(path.basename(configured))) return '';
+  try { return fs.statSync(configured).isFile() ? configured : ''; } catch (_) { return ''; }
+}
+
 ipcMain.handle('openscad-read-scad', async (e, scadPath) => {
   if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: arquivo .scad exigido.' };
   try {
@@ -793,8 +806,8 @@ ipcMain.handle('openscad-read-scad', async (e, scadPath) => {
   }
 });
 
-ipcMain.handle('openscad-detect', async (e, exePath) => {
-  const found = findOpenSCAD(exePath);
+ipcMain.handle('openscad-detect', async (e) => {
+  const found = findOpenSCAD(resolveOpenScadExe());
   if (!found) return { found: false, exe: '', version: '' };
   return { found: true, exe: found.exe, version: await getOpenSCADVersion(found.exe) };
 });
@@ -915,7 +928,7 @@ ipcMain.handle('openscad-link-local', async (e, payload) => {
     };
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
-    vaultDb.addImportHistory({ source: 'scad-link', url: String(p.url || ''), modelName: path.basename(scadPath), folderPath: destPath, status: 'error', message: msg });
+    vaultDb.addImportHistory({ source: 'scad-link', url: String(p.url || ''), modelName: path.basename(scadPath), folderPath: destDir, status: 'error', message: msg });
     return { ok: false, error: 'Não foi possível vincular o arquivo .scad: ' + msg };
   }
 });
@@ -961,7 +974,7 @@ ipcMain.handle('openscad-render', async (e, payload) => {
     format: ext,
     timeoutMs: p.timeoutMs,
     renderId,
-    exePath: p.exePath || (vaultDb.getSetting('openscad_path') || '')
+    exePath: resolveOpenScadExe()
   });
   if (!result.ok) return result;
   return { ok: true, outputPath, size: result.size, log: result.log, exe: result.exe, renderId };
@@ -970,7 +983,7 @@ ipcMain.handle('openscad-render', async (e, payload) => {
 ipcMain.handle('openscad-abort', async (e, renderId) => { abortRender(String(renderId || '')); return true; });
 
 ipcMain.handle('openscad-open-editor', async (e, payload) => {
-  const exePath = (payload && payload.exePath) || vaultDb.getSetting('openscad_path') || '';
+  const exePath = resolveOpenScadExe();
   const scadPath = (payload && payload.scadPath) || '';
   if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Arquivo .scad inválido.' };
   const ok = openInOpenSCAD(scadPath, exePath);
@@ -1026,6 +1039,18 @@ ipcMain.handle('openscad-save-model', async (e, payload) => {
   }
 });
 
+/** Compara versões semver (1.7.9 < 1.7.10 < 1.8.0); true só quando "candidate" é mais nova */
+function isNewerVersion(candidate, current) {
+  const parse = (v) => String(v || '').replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  const a = parse(candidate);
+  const b = parse(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff) return diff > 0;
+  }
+  return false;
+}
+
 ipcMain.handle('get-app-version', () => {
   return app.getVersion();
 });
@@ -1041,7 +1066,7 @@ ipcMain.handle('check-for-updates', async () => {
     if (!updateCheckPromise) updateCheckPromise = autoUpdater.checkForUpdates();
     const result = await updateCheckPromise;
     const availableVersion = result && result.updateInfo && result.updateInfo.version;
-    const available = !!availableVersion && availableVersion !== app.getVersion();
+    const available = !!availableVersion && isNewerVersion(availableVersion, app.getVersion());
     return {
       success: true,
       available,
