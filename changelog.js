@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.16',
+    date: '2026-12-31',
+    title: 'Correção: dependência JSZip no aplicativo instalado',
+    items: [
+      { icon: 'shield', title: 'Abertura corrigida no instalador', text: 'Corrige o erro "Cannot find module jszip" ao abrir o Vault3D após a atualização 1.7.15: o JSZip usado para baixar e ler pacotes .scad do MakerWorld agora é empacotado com o aplicativo.' }
+    ]
+  },
+  {
     version: '1.7.15',
     date: '2026-12-31',
     title: 'Personalizar modelos .scad com OpenSCAD e prévia 3D',
