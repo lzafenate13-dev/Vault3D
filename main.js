@@ -524,12 +524,13 @@ async function importModelFromUrl(payload) {
       }
       let dl;
       let scadSession = null;
+      let url;
       if (file.typeName === 'scad') {
         const token = String(vaultDb.getSetting('makerworld_token') || '').trim();
         const region = vaultDb.getSetting('makerworld_region') || '';
         const result = await downloadMakerworldScad({
           modelId: file.parentId || payload.modelId,
-          file: file.scadFile || { name: file.name },
+          file: file,
           token,
           region
         });
@@ -538,17 +539,13 @@ async function importModelFromUrl(payload) {
         if (result.companionFiles && result.companionFiles.length) {
           scadSession = writeScadSession(result.scadText, path.basename(destPath), result.companionFiles, 'mw-import-' + Date.now());
         }
+        url = result.sourceUrl;
+      } else if (file.source === 'makerworld') {
+        url = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
       } else {
-        let downloadUrl = '';
-        if (file.source === 'makerworld') {
-          downloadUrl = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
-        } else {
-          downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
-        }
-        dl = await downloadToFile(downloadUrl, destPath, { 'User-Agent': 'Vault3D' });
+        url = await printablesDownloadUrl(file.parentId, file.id);
       }
-      // Grava a URL de origem como link personalizado do arquivo, igual à edição de dados do modelo.
-      // A chave precisa ser idêntica à do renderizador (library-db.js:getModelCacheKey).
+      if (url) vaultDb.setCustomLink(result.source, url); // not used; set later below
       const st = fs.statSync(destPath);
       const ext = path.extname(name).toLowerCase().replace('.', '');
       const folderName = folderNameOf(baseDir);
@@ -560,7 +557,7 @@ async function importModelFromUrl(payload) {
       // Baixa a imagem de prévia e grava ao lado do arquivo para vincular ao Modelo
       let thumbPath = null;
       let thumbnailDataUrl = null;
-      const previewUrl = String(file.previewUrl || (file.typeName === 'scad' ? payload.previewUrl : '') || '');
+      const previewUrl = String(file.previewUrl || (file.typeName === 'scad' ? payload.previewDataUrl || payload.previewUrl : '') || '');
       if (previewUrl) {
         try {
           const preview = await downloadPreviewSidecar(previewUrl, destPath);
@@ -568,7 +565,7 @@ async function importModelFromUrl(payload) {
         } catch (_) {}
       }
       vaultDb.addImportHistory({ source: file.source, url, modelName: name, folderPath: destPath, status: 'ok', message: '' });
-      imported.push({ name, path: destPath, size: dl.size, source: file.source, typeName: ext, thumbnailPath: thumbPath, thumbnailDataUrl, scadSession, customLink: url, metaKey, folderName, relPath, lastModified });
+      imported.push({ name, path: destPath, size: dl.size, source: file.source, typeName: ext, thumbnailPath: thumbPath, thumbnailDataUrl, scadSession, customLink: url, metaKey, folderName, relPath, lastModified, fileName: result.fileName });
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       const friendly = file.typeName === 'scad' && /proteg|token|não disponibilizou|HTTP 40[13]/i.test(msg)
@@ -910,14 +907,15 @@ ipcMain.handle('openscad-link-local', async (e, payload) => {
         name: finalName, path: destPath, size: st.size, source: 'scad-link', typeName: 'scad',
         thumbnailPath: preview ? preview.thumbPath : null,
         thumbnailDataUrl: preview ? preview.dataUrl : null,
-        customLink: url, metaKey, folderName, relPath, lastModified
+        customLink: url, metaKey: metaKey, relPath: relPath, lastModified: lastModified,
+        scadSession: scadSession
       }],
-      scadSession,
+      scadSession: scadSession,
       sourceUrl: url
     };
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
-    vaultDb.addImportHistory({ source: 'scad-link', url: String(p.url || ''), modelName: path.basename(scadPath), folderPath: '', status: 'error', message: msg });
+    vaultDb.addImportHistory({ source: 'scad-link', url: String(p.url || ''), modelName: path.basename(scadPath), folderPath: destPath, status: 'error', message: msg });
     return { ok: false, error: 'Não foi possível vincular o arquivo .scad: ' + msg };
   }
 });

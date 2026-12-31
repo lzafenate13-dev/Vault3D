@@ -48,6 +48,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   dbAddImportHistory: (entry) => ipcRenderer.invoke('db-add-import-history', entry),
   dbListImportHistory: (limit) => ipcRenderer.invoke('db-list-import-history', limit),
 
+  // Vinca um arquivo .scad baixado pelo usuário a um modelo importado
+  openscadLinkLocal: (payload) => ipcRenderer.invoke('openscad-link-local', payload),
+  // Lê a imagem de prévia gravada ao lado de um Modelo
+  readModelThumbnail: () => ipcRenderer.invoke('read-model-thumbnail', {}),
+
   // Importar modelo por URL (Printables / MakerWorld)
   importGetOptions: (url) => ipcRenderer.invoke('import-get-options', url),
   importModelFromUrl: (payload) => ipcRenderer.invoke('import-model-from-url', payload),
@@ -57,6 +62,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Personalização de parâmetros .scad com OpenSCAD local
   openscadDetect: (exePath) => ipcRenderer.invoke('openscad-detect', exePath),
+  openscadReadScad: (scadPath) => ipcRenderer.invoke('openscad-read-scad', scadPath),
+  openscadLinkLocal: (payload) => ipcRenderer.invoke('openscad-link-local', payload),
   openscadReadScad: (scadPath) => ipcRenderer.invoke('openscad-read-scad', scadPath),
   openscadDownloadScad: (payload) => ipcRenderer.invoke('openscad-download-scad', payload),
   openscadImportLocal: (payload) => ipcRenderer.invoke('openscad-import-local', payload),

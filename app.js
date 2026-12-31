@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { generateSTLThumbnail, generateSVGThumbnail, loadSVGImage, extract3MFThumbnail, extract3MFCoverOptions, parse3MFGeometry, DEFAULT_MODEL_COLOR } from './thumbnail-generator.js';
+import { generateSTLThumbnail, generateSVGThumbnail, generateScadThumbnail, loadSVGImage, extract3MFThumbnail, extract3MFCoverOptions, parse3MFGeometry, DEFAULT_MODEL_COLOR } from './thumbnail-generator.js';
 import { readSVGText, parseSVGSize } from './svg-parser.js';
 import { enrichFromMakerOnline, siteFromUrl } from './threemf-extras.js';
 import JSZip from './vendor/jszip.js';
@@ -4710,6 +4710,9 @@ function setupImportUrlFeature() {
   if (btnOpen) btnOpen.addEventListener('click', openImportUrlModal);
   document.getElementById('btnCustomizeScad')?.addEventListener('click', startScadFromMakerWorld);
   document.getElementById('btnOpenLocalScad')?.addEventListener('click', startScadFromLocal);
+  document.getElementById('btnLinkLocalScad')?.addEventListener('click', () => {
+    electronAPI.invoke('openscad-link-local', { scadPath: scadPath });
+  });
   setupScadCustomizer({
     getFolders: () => state.folders,
     getFolderDiskPath,
@@ -6175,6 +6178,16 @@ async function extractModelThumbnailAndMeta(model, forceExtractPlates = false) {
     model.defaultThumbnailUrl = res.thumbnailUrl || model.defaultThumbnailUrl || model.thumbnailUrl;
     if (!hasUserChosenCover) {
       model.thumbnailUrl = res.thumbnailUrl || model.thumbnailUrl;
+    }
+    model.metadata = res.metadata;
+    model.slicerData = res.slicerData;
+    model.plates = res.plates || [];
+    model.extras = res.extras || null;
+  } else if (model.type === 'scad') {
+    const res = await generateScadThumbnail(buffer, model.name);
+    model.defaultThumbnailUrl = res.thumbnailUrl || model.defaultThumbnailUrl || model.thumbnailUrl;
+    if (!hasUserChosenCover) {
+      model.thumbnailUrl = res.thumbnailUrl;
     }
     model.metadata = res.metadata;
     model.slicerData = res.slicerData;

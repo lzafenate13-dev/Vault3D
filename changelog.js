@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.17',
+    date: '2026-12-31',
+    title: 'Correção: Importação arquivo scad',
+    items: [
+      { icon: 'shield', title: 'Importação e leitura de arquivo .scad', text: 'Agora será carregado arquivo stl, 3mf, svg e scad.' }
+    ]
+  },
+  {
     version: '1.7.16',
     date: '2026-12-31',
     title: 'Correção: dependência JSZip no aplicativo instalado',
