@@ -1312,4 +1312,51 @@ export async function extract3MFCoverOptions(arrayBuffer, model = null) {
   return options;
 }
 
+/**
+ * Capa gerada para um arquivo .scad quando não há imagem de prévia vinculada.
+ * Não depende do OpenSCAD: mostra uma prévia gráfica do script paramétrico.
+ */
+export function generateScadThumbnail(arrayBuffer, fileName = '') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 400;
+  canvas.height = 300;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 400, 300);
+  grad.addColorStop(0, '#10203c');
+  grad.addColorStop(1, '#070d1d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 400, 300);
+
+  ctx.strokeStyle = 'rgba(157,193,255,.12)';
+  ctx.lineWidth = 1;
+  for (let x = 20; x < 400; x += 28) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 300); ctx.stroke(); }
+  for (let y = 20; y < 300; y += 28) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(400, y); ctx.stroke(); }
+
+  const text = arrayBuffer ? new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer) : '';
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(l => l.trim()).slice(0, 7);
+  ctx.font = '12px ui-monospace, Consolas, monospace';
+  lines.forEach((line, i) => {
+    ctx.fillStyle = /^\s*(module|function|include|use)\b/.test(line) ? '#9dc1ff' : 'rgba(203,213,225,.55)';
+    ctx.fillText(line.slice(0, 52), 22, 42 + i * 18);
+  });
+
+  ctx.fillStyle = 'rgba(59,111,212,.22)';
+  ctx.beginPath();
+  ctx.roundRect(22, 196, 118, 34, 8);
+  ctx.fill();
+  ctx.fillStyle = '#cfe0ff';
+  ctx.font = '700 16px system-ui, sans-serif';
+  ctx.fillText('.SCAD', 42, 219);
+
+  ctx.fillStyle = '#e8ecf5';
+  ctx.font = '600 14px system-ui, sans-serif';
+  const label = String(fileName || 'modelo.scad').replace(/\.scad$/i, '');
+  ctx.fillText(label.length > 30 ? label.slice(0, 29) + '…' : label, 22, 262);
+  ctx.fillStyle = 'rgba(170,187,210,.85)';
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillText('Modelo paramétrico · OpenSCAD', 22, 282);
+
+  return { thumbnailUrl: canvas.toDataURL('image/webp', 0.86), metadata: null };
+}
+
 

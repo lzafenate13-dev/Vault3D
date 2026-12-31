@@ -267,6 +267,7 @@ body.dashboard-body {
 .format-dot.stl { background: var(--accent-stl); box-shadow: none; }
 .format-dot.tmf { background: var(--accent-3mf); box-shadow: none; }
 .format-dot.svg { background: var(--accent-svg); box-shadow: none; }
+.format-dot.scad { background: #9dc1ff; box-shadow: none; }
 
 /* Rodapé: usuário */
 .sidebar-user-footer {
@@ -562,6 +563,8 @@ body.dashboard-body {
 .badge-format.format-3mf { background: rgba(7, 11, 16, 0.78); color: var(--accent-3mf); box-shadow: none; font-weight: 600; }
 .badge-format.svg,
 .badge-format.format-svg { background: rgba(7, 11, 16, 0.78); color: var(--accent-svg); box-shadow: none; font-weight: 600; }
+.badge-format.scad,
+.badge-format.format-scad { background: rgba(7, 11, 16, 0.78); color: #9dc1ff; box-shadow: none; font-weight: 600; }
 
 /* Checkbox de seleção fica no canto inferior esquerdo para não brigar com os selos */
 .card-select-checkbox { top: auto !important; bottom: 8px; left: 8px !important; }

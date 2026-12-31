@@ -86,6 +86,13 @@ function initThree() {
     state.controls.autoRotate = true;
     state.controls.autoRotateSpeed = 1.2;
     resizeThree();
+    if (typeof ResizeObserver !== 'undefined') {
+      const stage = canvas && canvas.parentElement;
+      if (stage) {
+        state.resizeObserver = new ResizeObserver(() => resizeThree());
+        state.resizeObserver.observe(stage);
+      }
+    }
     const animate = () => {
       state.animId = requestAnimationFrame(animate);
       if (state.controls) state.controls.update();

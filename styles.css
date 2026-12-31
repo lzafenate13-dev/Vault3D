@@ -1270,6 +1270,14 @@ body.dashboard-body {
   box-shadow: 0 0 10px var(--accent-3mf-glow);
 }
 
+.badge-format.scad,
+.badge-format.format-scad {
+  background: #3b6fd4;
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 0 10px rgba(122,162,255,.35);
+}
+
 .card-body {
   padding: var(--space-1-5) var(--space-1) var(--space-0-5);
   display: flex;
@@ -3618,17 +3626,20 @@ body.dashboard-body {
 .scad-entry-hint { font-size:11.5px; color:var(--text-muted,#aab); line-height:1.5; margin:0 0 10px; }
 .scad-entry-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 .scad-entry-actions .btn { white-space:nowrap; }
-.scad-customizer-dialog { max-width:1120px; width:94vw; max-height:92vh; display:flex; flex-direction:column; }
-.scad-customizer-body { overflow:auto; max-height:calc(92vh - 140px); }
-.scad-env-bar { padding:8px 12px; border-radius:8px; margin-bottom:12px; font-size:12px; background:rgba(122,162,255,.08); border:1px solid rgba(122,162,255,.2); color:#cbd5e1; }
+/* Tela cheia: a prévia 3D occupa o máximo da janela, parâmetros em painel lateral */
+#scadCustomizerModal { padding:0; }
+.scad-customizer-dialog { width:100vw; height:100vh; max-width:none; max-height:none; margin:0; border-radius:0; padding:14px 20px; gap:10px; box-sizing:border-box; }
+.scad-customizer-body { flex:1; min-height:0; display:flex; flex-direction:column; gap:10px; overflow:hidden; }
+.scad-customizer-dialog .edit-card-body { gap:10px; }
+.scad-env-bar { padding:7px 12px; margin-bottom:0; font-size:12px; background:rgba(122,162,255,.08); border:1px solid rgba(122,162,255,.2); border-radius:8px; color:#cbd5e1; flex:0 0 auto; }
 .scad-env-bar.ok { border-color:rgba(126,226,160,.35); color:#9df0bb; background:rgba(126,226,160,.08); }
 .scad-env-bar.error { border-color:rgba(255,138,138,.35); color:#ff9b9b; background:rgba(255,138,138,.08); }
-.scad-customizer-grid { display:grid; grid-template-columns:minmax(270px,1fr) minmax(320px,1.25fr); gap:14px; }
-.scad-params-pane, .scad-preview-pane { display:flex; flex-direction:column; min-width:0; border:1px solid rgba(255,255,255,.08); border-radius:10px; background:rgba(255,255,255,.02); overflow:hidden; }
-.scad-pane-title { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; font-size:12px; font-weight:700; color:#e8ecf5; background:rgba(255,255,255,.03); border-bottom:1px solid rgba(255,255,255,.07); }
+.scad-customizer-grid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(290px, 340px) minmax(0, 1fr); gap:12px; }
+.scad-params-pane, .scad-preview-pane { display:flex; flex-direction:column; min-width:0; min-height:0; border:1px solid rgba(255,255,255,.08); border-radius:10px; background:rgba(255,255,255,.02); overflow:hidden; }
+.scad-pane-title { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; font-size:12px; font-weight:700; color:#e8ecf5; background:rgba(255,255,255,.03); border-bottom:1px solid rgba(255,255,255,.07); }
 .scad-link-btn { border:none; background:none; color:#9dc1ff; font-size:11px; cursor:pointer; padding:2px 4px; }
 .scad-link-btn:hover { text-decoration:underline; }
-.scad-params-list { max-height:440px; overflow:auto; padding:10px 12px; }
+.scad-params-list { flex:1; min-height:0; overflow:auto; padding:10px 12px; }
 .scad-param-section { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#9dc1ff; margin:12px 0 6px; padding-bottom:4px; border-bottom:1px solid rgba(255,255,255,.06); }
 .scad-param-section:first-child { margin-top:0; }
 .scad-param-row { padding:8px 0; border-bottom:1px solid rgba(255,255,255,.04); }
@@ -3644,19 +3655,24 @@ body.dashboard-body {
 .scad-param-check input { width:16px; height:16px; accent-color:#5ea0ff; }
 .scad-no-params { font-size:12px; color:var(--text-muted,#aab); line-height:1.5; }
 .scad-preview-meta { font-weight:400; font-size:11px; color:var(--text-muted,#aab); }
-.scad-preview-stage { position:relative; height:440px; background:radial-gradient(circle at 50% 40%,#16223a 0%,#0a1020 75%); }
+.scad-preview-stage { flex:1; min-height:0; position:relative; height:auto; background:radial-gradient(circle at 50% 40%,#16223a 0%,#0a1020 75%); }
 .scad-preview-stage canvas { width:100%; height:100%; display:block; }
 .scad-preview-overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:16px; font-size:12px; color:#cbd5e1; background:rgba(6,10,22,.55); }
 .scad-preview-overlay[hidden] { display:none; }
-.scad-preview-log { max-height:110px; overflow:auto; padding:8px 12px; font-family:ui-monospace,Consolas,monospace; font-size:11px; white-space:pre-wrap; color:#ff9b9b; background:rgba(255,138,138,.08); border-top:1px solid rgba(255,138,138,.2); }
-.scad-preview-actions { display:flex; gap:8px; flex-wrap:wrap; padding:9px 12px; border-top:1px solid rgba(255,255,255,.07); }
-.scad-save-grid { display:grid; grid-template-columns:1fr 1.4fr 1fr 1fr; gap:10px; margin-top:14px; }
+.scad-preview-log { flex:0 0 auto; max-height:90px; overflow:auto; padding:8px 12px; font-family:ui-monospace,Consolas,monospace; font-size:11px; white-space:pre-wrap; color:#ff9b9b; background:rgba(255,138,138,.08); border-top:1px solid rgba(255,138,138,.2); }
+.scad-preview-actions { flex:0 0 auto; display:flex; gap:8px; flex-wrap:wrap; padding:9px 12px; border-top:1px solid rgba(255,255,255,.07); }
+.scad-save-grid { flex:0 0 auto; display:grid; grid-template-columns:1fr 1.4fr 1fr 1fr; gap:10px; margin-top:0; }
+.scad-customizer-dialog .edit-card-foot { flex:0 0 auto; display:flex; justify-content:flex-end; gap:10px; padding-top:4px; }
+.scad-customizer-dialog .edit-card-head { flex:0 0 auto; }
 @media (max-width: 900px){
-  .scad-customizer-grid { grid-template-columns:1fr; }
+  .scad-customizer-grid { grid-template-columns:minmax(240px, 290px) minmax(0, 1fr); }
   .scad-save-grid { grid-template-columns:1fr 1fr; }
-  .scad-preview-stage { height:300px; }
 }
-@media (max-width: 560px){ .scad-save-grid { grid-template-columns:1fr; } }
+@media (max-width: 680px){
+  .scad-customizer-grid { grid-template-columns:1fr; grid-template-rows:minmax(0, 1fr) minmax(220px, 0.8fr); }
+  .scad-preview-pane { order:-1; }
+  .scad-save-grid { grid-template-columns:1fr; }
+}
 
 /* SQLite status + token settings */
 .db-status-box { margin:14px 0; padding:12px 14px; border-radius:10px; background:rgba(122,162,255,.08); border:1px solid rgba(122,162,255,.18); font-size:12px; line-height:1.6; color:var(--text,#e8ecf5); }

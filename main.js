@@ -239,6 +239,38 @@ function decodeDataUrlBase64(dataUrl) {
   return { mime: m[1], buffer: Buffer.from(m[2], 'base64') };
 }
 
+function imageMimeFromName(name) {
+  const ext = path.extname(String(name || '')).toLowerCase();
+  return ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+}
+
+/** Baixa a imagem de prévia do modelo e grava ao lado do arquivo como <arquivo>.thumb.jpg. */
+async function downloadPreviewSidecar(url, destPath) {
+  const src = String(url || '').trim();
+  let buf = null;
+  let mime = 'image/jpeg';
+  if (/^data:image\//i.test(src)) {
+    const decoded = decodeDataUrlBase64(src);
+    if (decoded && decoded.buffer.length) { buf = decoded.buffer; mime = decoded.mime; }
+  } else if (/^https?:\/\//i.test(src)) {
+    const res = await fetch(src, { headers: { 'User-Agent': 'Vault3D' }, redirect: 'follow' });
+    if (res.ok) {
+      buf = Buffer.from(await res.arrayBuffer());
+      const ct = String(res.headers.get('content-type') || '');
+      if (/png/i.test(ct)) mime = 'image/png';
+      else if (/webp/i.test(ct)) mime = 'image/webp';
+    }
+  }
+  if (!buf || buf.length < 16) return null;
+  const ext = mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg';
+  const thumbPath = destPath + '.thumb' + ext;
+  await fs.promises.writeFile(thumbPath, buf);
+  return {
+    thumbPath,
+    dataUrl: 'data:' + mime + ';base64,' + buf.toString('base64')
+  };
+}
+
 async function fetchJson(url, headers = {}) {
   const res = await fetch(url, { headers: { 'Accept': 'application/json', ...headers }, redirect: 'follow' });
   if (!res.ok) throw new Error('HTTP ' + res.status + ' ao consultar ' + url);
@@ -285,29 +317,60 @@ async function makerworldGetOptions(url) {
   if (!instances.length) instances = [{ id: modelId, profileId: modelId, title: title }];
   const alphanumericModelId = String(design.modelId || modelId);
   const scadFiles = findScadFiles(design);
+  const coverUrl = String(design.coverUrl || design.cover || design.coverPortrait || design.coverLandscape || '');
+  const scadPreviewUrl = String(scadFiles.find(f => f.thumbnailUrl)?.thumbnailUrl || coverUrl || '');
+  const instanceCover = inst => String(inst.cover || inst.coverUrl || coverUrl || '');
+  const mfFiles = instances.map(inst => {
+    const instanceId = String(inst.id || inst.profileId || modelId);
+    const profileId = String(inst.profileId || inst.id || modelId);
+    const variant = inst.title || inst.name || '';
+    let name = variant && variant.toLowerCase() !== title.toLowerCase() ? (title + ' - ' + variant) : title;
+    if (!/\.3mf$/i.test(name)) name = name + '.3mf';
+    return {
+      source: 'makerworld',
+      id: profileId,
+      instanceId,
+      parentId: alphanumericModelId,
+      name,
+      typeName: '3mf',
+      previewUrl: instanceCover(inst),
+      folder: 'MakerWorld'
+    };
+  });
+  // Arquivos .scad do Parametric Model Maker também aparecem para importação,
+  // com a imagem de prévia do design/arquivo para vincular ao Modelo.
+  const scadImportFiles = scadFiles.slice(0, 8).map((sf, idx) => {
+    const rawName = sanitizeFileName(sf.name || 'model.scad');
+    const fileName = /\.scad$/i.test(rawName) ? rawName : rawName + '.scad';
+    const prefixed = scadFiles.length > 1
+      ? sanitizeFileName(title) + ' - ' + String(idx + 1) + '.scad'
+      : (/^kit[-_\s]/i.test(fileName) || fileName.toLowerCase() === title.toLowerCase() + '.scad'
+        ? sanitizeFileName(title) + '.scad'
+        : sanitizeFileName(title) + ' - ' + fileName);
+    return {
+      source: 'makerworld',
+      id: 'scad:' + idx,
+      instanceId: '',
+      parentId: alphanumericModelId,
+      name: prefixed,
+      typeName: 'scad',
+      previewUrl: String(sf.thumbnailUrl || scadPreviewUrl || ''),
+      coverUrl,
+      scadFile: sf,
+      protected: sf.protected === true,
+      folder: 'MakerWorld'
+    };
+  });
   return {
     source: 'makerworld',
     modelId: alphanumericModelId,
     title,
     scadFiles,
     parametric: scadFiles.length > 0,
-    files: instances.map(inst => {
-      const instanceId = String(inst.id || inst.profileId || modelId);
-      const profileId = String(inst.profileId || inst.id || modelId);
-      const variant = inst.title || inst.name || '';
-      let name = variant && variant.toLowerCase() !== title.toLowerCase() ? (title + ' - ' + variant) : title;
-      if (!/\.3mf$/i.test(name)) name = name + '.3mf';
-      return {
-        source: 'makerworld',
-        id: profileId,
-        instanceId,
-        parentId: alphanumericModelId,
-        name,
-        typeName: '3mf',
-        previewUrl: inst.cover || inst.coverUrl || design.cover || design.coverUrl || '',
-        folder: 'MakerWorld'
-      };
-    })
+    coverUrl,
+    previewUrl: scadPreviewUrl,
+    summary: String(design.summaryTranslated || design.summary || ''),
+    files: [...mfFiles, ...scadImportFiles]
   };
 }
 
@@ -459,13 +522,31 @@ async function importModelFromUrl(payload) {
         const stem = name.slice(0, name.length - ext.length);
         destPath = path.join(destDir, stem + '-' + Date.now() + ext);
       }
-      let downloadUrl = '';
-      if (file.source === 'makerworld') {
-        downloadUrl = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
+      let dl;
+      let scadSession = null;
+      if (file.typeName === 'scad') {
+        const token = String(vaultDb.getSetting('makerworld_token') || '').trim();
+        const region = vaultDb.getSetting('makerworld_region') || '';
+        const result = await downloadMakerworldScad({
+          modelId: file.parentId || payload.modelId,
+          file: file.scadFile || { name: file.name },
+          token,
+          region
+        });
+        await fs.promises.writeFile(destPath, Buffer.from(result.scadText, 'utf8'));
+        dl = { size: Buffer.byteLength(result.scadText, 'utf8') };
+        if (result.companionFiles && result.companionFiles.length) {
+          scadSession = writeScadSession(result.scadText, path.basename(destPath), result.companionFiles, 'mw-import-' + Date.now());
+        }
       } else {
-        downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
+        let downloadUrl = '';
+        if (file.source === 'makerworld') {
+          downloadUrl = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
+        } else {
+          downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
+        }
+        dl = await downloadToFile(downloadUrl, destPath, { 'User-Agent': 'Vault3D' });
       }
-      const dl = await downloadToFile(downloadUrl, destPath, { 'User-Agent': 'Vault3D' });
       // Grava a URL de origem como link personalizado do arquivo, igual à edição de dados do modelo.
       // A chave precisa ser idêntica à do renderizador (library-db.js:getModelCacheKey).
       const st = fs.statSync(destPath);
@@ -476,24 +557,25 @@ async function importModelFromUrl(payload) {
       const metaKey = `${ext === '3mf' ? 's4:' : ''}${folderName}:${relPath}:${st.size}:${lastModified}`;
       vaultDb.upsertModel({ key: metaKey, folderName, relPath, name, ext, size: st.size, lastModified });
       vaultDb.setCustomLink(metaKey, url);
-      // try download thumbnail
+      // Baixa a imagem de prévia e grava ao lado do arquivo para vincular ao Modelo
       let thumbPath = null;
-      if (file.previewUrl) {
+      let thumbnailDataUrl = null;
+      const previewUrl = String(file.previewUrl || (file.typeName === 'scad' ? payload.previewUrl : '') || '');
+      if (previewUrl) {
         try {
-          const tr = await fetch(file.previewUrl, { headers: { 'User-Agent': 'Vault3D' } });
-          if (tr.ok) {
-            const tbuf = Buffer.from(await tr.arrayBuffer());
-            thumbPath = destPath + '.thumb.jpg';
-            await fs.promises.writeFile(thumbPath, tbuf);
-          }
+          const preview = await downloadPreviewSidecar(previewUrl, destPath);
+          if (preview) { thumbPath = preview.thumbPath; thumbnailDataUrl = preview.dataUrl; }
         } catch (_) {}
       }
       vaultDb.addImportHistory({ source: file.source, url, modelName: name, folderPath: destPath, status: 'ok', message: '' });
-      imported.push({ name, path: destPath, size: dl.size, source: file.source, thumbnailPath: thumbPath, customLink: url, metaKey, folderName, relPath, lastModified });
+      imported.push({ name, path: destPath, size: dl.size, source: file.source, typeName: ext, thumbnailPath: thumbPath, thumbnailDataUrl, scadSession, customLink: url, metaKey, folderName, relPath, lastModified });
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
-      vaultDb.addImportHistory({ source: file.source || '', url, modelName: file.name || '', folderPath: destDir, status: 'error', message: msg });
-      errors.push({ name: file.name, message: msg });
+      const friendly = file.typeName === 'scad' && /proteg|token|não disponibilizou|HTTP 40[13]/i.test(msg)
+        ? msg + ' Use "Selecionar arquivo .scad baixado e vincular" para escolher o .scad baixado no site e ligá-lo à prévia do modelo.'
+        : msg;
+      vaultDb.addImportHistory({ source: file.source || '', url, modelName: file.name || '', folderPath: destDir, status: 'error', message: friendly });
+      errors.push({ name: file.name, message: friendly });
     }
   }
   return { ok: errors.length === 0, imported, errors, destDir };
@@ -762,6 +844,111 @@ ipcMain.handle('openscad-import-local', async (e, payload) => {
   }
 });
 
+/**
+ * Vincula um arquivo .scad baixado pelo usuário (por exemplo de um modelo protegido)
+ * ao Modelo importado: copia o .scad para a Pasta conectada, baixa/anexa a imagem
+ * de prévia ao lado dele e grava o link de origem no SQLite.
+ */
+ipcMain.handle('openscad-link-local', async (e, payload) => {
+  await dbReady;
+  const p = payload || {};
+  let scadPath = String(p.scadPath || '').trim();
+  if (!scadPath) {
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar arquivo .scad baixado para vincular',
+      filters: [{ name: 'OpenSCAD (*.scad)', extensions: ['scad'] }],
+      properties: ['openFile']
+    });
+    if (picked.canceled || !picked.filePaths || !picked.filePaths.length) return { canceled: true };
+    scadPath = picked.filePaths[0];
+  }
+  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: selecione um arquivo .scad.' };
+
+  let baseDir = String(p.diskPath || '').trim();
+  const folderRec = vaultDb.listFolders().find(f => f.id === p.folderId);
+  if (!baseDir && folderRec && folderRec.diskPath) baseDir = folderRec.diskPath;
+  try {
+    if (!baseDir || !fs.statSync(baseDir).isDirectory()) {
+      return { ok: false, error: 'Pasta de destino não encontrada no disco. Reconecte a pasta e tente novamente.' };
+    }
+    const text = fs.readFileSync(scadPath, 'utf8');
+    const sub = String(p.subPath || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
+    const destDir = sub ? path.join(baseDir, sub) : baseDir;
+    await fs.promises.mkdir(destDir, { recursive: true });
+    const wanted = sanitizeFileName(p.name || path.basename(scadPath));
+    const name = /\.scad$/i.test(wanted) ? wanted : wanted + '.scad';
+    let destPath = path.join(destDir, name);
+    if (fs.existsSync(destPath)) {
+      const ext = path.extname(name);
+      const stem = name.slice(0, name.length - ext.length);
+      destPath = path.join(destDir, stem + '-' + Date.now() + ext);
+    }
+    await fs.promises.writeFile(destPath, Buffer.from(text.replace(/^\uFEFF/, ''), 'utf8'));
+    const finalName = path.basename(destPath);
+    const st = fs.statSync(destPath);
+    const folderName = folderNameOf(baseDir);
+    const relPath = path.relative(baseDir, destPath).replace(/\\/g, '/');
+    const lastModified = Math.round(st.mtimeMs);
+    const metaKey = `${folderName}:${relPath}:${st.size}:${lastModified}`;
+    const url = String(p.url || '').trim();
+    vaultDb.upsertModel({ key: metaKey, folderName, relPath, name: finalName, ext: 'scad', size: st.size, lastModified });
+    if (url && /^https?:\/\//i.test(url)) vaultDb.setCustomLink(metaKey, url);
+
+    let preview = null;
+    try {
+      preview = await downloadPreviewSidecar(String(p.previewDataUrl || p.previewUrl || ''), destPath);
+    } catch (_) {}
+    const companions = collectLocalScadCompanions(scadPath);
+    const scadSession = writeScadSession(text.replace(/^\uFEFF/, ''), finalName, companions, 'link-' + Date.now());
+    vaultDb.addImportHistory({
+      source: 'scad-link', url, modelName: finalName, folderPath: destPath, status: 'ok',
+      message: preview ? 'Prévia vinculada ao .scad' : 'Arquivo .scad vinculado (sem prévia)'
+    });
+    return {
+      ok: true,
+      imported: [{
+        name: finalName, path: destPath, size: st.size, source: 'scad-link', typeName: 'scad',
+        thumbnailPath: preview ? preview.thumbPath : null,
+        thumbnailDataUrl: preview ? preview.dataUrl : null,
+        customLink: url, metaKey, folderName, relPath, lastModified
+      }],
+      scadSession,
+      sourceUrl: url
+    };
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    vaultDb.addImportHistory({ source: 'scad-link', url: String(p.url || ''), modelName: path.basename(scadPath), folderPath: '', status: 'error', message: msg });
+    return { ok: false, error: 'Não foi possível vincular o arquivo .scad: ' + msg };
+  }
+});
+
+/** Lê a imagem de prévia gravada ao lado de um Modelo (<arquivo>.thumb.jpg/png/webp). */
+ipcMain.handle('read-model-thumbnail', async (e, payload) => {
+  const p = payload || {};
+  let thumbPath = String(p.thumbPath || '').trim();
+  if (!thumbPath && p.modelPath) {
+    const modelPath = String(p.modelPath);
+    thumbPath = ['.thumb.jpg', '.thumb.png', '.thumb.webp']
+      .map(ext => modelPath + ext)
+      .find(candidate => fs.existsSync(candidate)) || '';
+  }
+  if (!thumbPath || !path.isAbsolute(thumbPath) || !/\.thumb\.(jpe?g|png|webp)$/i.test(thumbPath)) {
+    return { ok: false };
+  }
+  const allowedDirs = [...vaultDb.listFolders().map(f => f.diskPath).filter(Boolean), app.getPath('userData')];
+  const insideAllowed = allowedDirs.some(dir => {
+    const rel = path.relative(path.resolve(dir), path.resolve(thumbPath));
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
+  if (!insideAllowed) return { ok: false };
+  try {
+    const buf = await fs.promises.readFile(thumbPath);
+    return { ok: true, dataUrl: 'data:' + imageMimeFromName(thumbPath) + ';base64,' + buf.toString('base64') };
+  } catch (_) {
+    return { ok: false };
+  }
+});
+
 ipcMain.handle('openscad-render', async (e, payload) => {
   await dbReady;
   const p = payload || {};
@@ -986,7 +1173,7 @@ async function scanDirectoryDiskRecursive(dirPath, rootPath = dirPath) {
         dirs = dirs.concat(sub.dirs);
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase().replace('.', '');
-        if (ext === 'stl' || ext === '3mf' || ext === 'svg') {
+        if (ext === 'stl' || ext === '3mf' || ext === 'svg' || ext === 'scad') {
           const stats = await fs.promises.stat(fullPath);
           const relPath = path.relative(rootPath, fullPath).replace(/\\/g, '/');
           files.push({
@@ -1039,7 +1226,7 @@ ipcMain.handle('scan-folder-disk', async (event, targetPathOrName) => {
 // 5.2. Leitura nativa de arquivo no disco
 ipcMain.handle('read-file', async (event, filePath) => {
   if (!guards.isModelFilePath(filePath)) {
-    throw new Error('Apenas arquivos STL, 3MF e SVG podem ser lidos');
+    throw new Error('Apenas arquivos STL, 3MF, SVG e SCAD podem ser lidos');
   }
   if (!fs.existsSync(filePath)) {
     throw new Error('Arquivo não encontrado: ' + filePath);

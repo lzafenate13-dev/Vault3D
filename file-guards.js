@@ -1,8 +1,8 @@
 // Regras de quais caminhos e nomes o processo principal aceita vindos da janela do app.
-// O app só trabalha com Modelos (STL, 3MF e SVG): qualquer outro arquivo é recusado antes de ler, abrir ou renomear.
+// O app só trabalha com Modelos (STL, 3MF, SVG e .scad): qualquer outro arquivo é recusado antes de ler, abrir ou renomear.
 const path = require('path');
 
-const MODEL_EXT_RE = /\.(stl|3mf|svg)$/i;
+const MODEL_EXT_RE = /\.(stl|3mf|svg|scad)$/i;
 const SCAD_EXT_RE = /\.scad$/i;
 // Nomes reservados do Windows (CON, PRN, AUX, NUL, COM1..9, LPT1..9), com ou sem extensão
 const RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
@@ -24,7 +24,7 @@ function isScadFilePath(p) {
     && SCAD_EXT_RE.test(p);
 }
 
-// Nome novo de um Modelo: só o nome (sem pasta), extensão .stl/.3mf/.svg e válido no Windows
+// Nome novo de um Modelo: só o nome (sem pasta), extensão .stl/.3mf/.svg/.scad e válido no Windows
 function isValidModelFileName(name) {
   if (typeof name !== 'string') return false;
   const trimmed = name.trim();

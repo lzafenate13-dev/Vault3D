@@ -74,7 +74,7 @@ async function saveFolderRecord(folderData) {
 }
 
 // Formatos de Modelo que o app lê das Pastas conectadas
-const MODEL_TYPES = ['stl', '3mf', 'svg'];
+const MODEL_TYPES = ['stl', '3mf', 'svg', 'scad'];
 const isModelExt = (ext) => MODEL_TYPES.includes(ext);
 
 // Chaves de preferências locais que sobrevivem ao fechar o app
@@ -103,11 +103,11 @@ const state = {
   activeFilter: (function() {
     try {
       const saved = localStorage.getItem(FORMAT_FILTER_STORAGE_KEY);
-      return ['all', 'stl', '3mf', 'svg'].includes(saved) ? saved : 'all';
+      return ['all', 'stl', '3mf', 'svg', 'scad'].includes(saved) ? saved : 'all';
     } catch (_) {
       return 'all';
     }
-  })(), // 'all', 'stl', '3mf', 'svg'
+  })(), // 'all', 'stl', '3mf', 'svg', 'scad'
   activeSection: 'all', // 'all', 'favorites', 'duplicates', 'trending', 'filaments', 'calculator', 'settings'
   searchQuery: '',
   modalScene: null,
@@ -1172,10 +1172,10 @@ function setSortOrder(newOrder) {
 }
 
 /**
- * Altera o filtro de formato (Todos, STL, 3MF, SVG) e guarda a escolha para a próxima abertura
+ * Altera o filtro de formato (Todos, STL, 3MF, SVG, SCAD) e guarda a escolha para a próxima abertura
  */
 function setFormatFilter(filter) {
-  const valid = ['all', 'stl', '3mf', 'svg'];
+  const valid = ['all', 'stl', '3mf', 'svg', 'scad'];
   if (!valid.includes(filter)) return;
   state.activeFilter = filter;
   state.currentPage = 1;
