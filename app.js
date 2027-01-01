@@ -411,8 +411,19 @@ async function runManualUpdateCheck() {
     }
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
-    setUpdatePanelStatus('Falha ao verificar atualização: ' + msg, 'error');
-    showToast('Falha ao verificar atualização: ' + msg, 'error');
+    if (updateFlowState !== 'idle') {
+      // O updater já demonstrou estar trabalhando (achou ou já baixou a atualização).
+      // A falha é do pedido em si, não da verificação: não é "falha ao verificar"
+      // com o download em andamento.
+      const where = updateFlowState === 'downloaded'
+        ? 'A atualização já foi baixada e está pronta para instalar.'
+        : 'O download continua em segundo plano.';
+      setUpdatePanelStatus('Aviso do atualizador: ' + msg + ' ' + where, 'info');
+      showToast('Aviso do atualizador: ' + msg, 'info');
+    } else {
+      setUpdatePanelStatus('Falha ao verificar atualização: ' + msg, 'error');
+      showToast('Falha ao verificar atualização: ' + msg, 'error');
+    }
   } finally {
     manualUpdateCheckRunning = false;
     if (btn) { btn.disabled = false; btn.textContent = previousText || 'Verificar Atualização'; }

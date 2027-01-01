@@ -1129,6 +1129,12 @@ ipcMain.handle('check-for-updates', async () => {
     const result = await updateCheckPromise;
     const availableVersion = result && result.updateInfo && result.updateInfo.version;
     const available = !!availableVersion && isNewerVersion(availableVersion, app.getVersion());
+    // O retorno de um ipcMain.handle atravessa o structured clone: só dados simples
+    // (string, número, booleano, objeto plano). O `result` do electron-updater traz um
+    // CancellationToken com Promise dentro — não pode ser clonado, e devolvê-lo fazia o
+    // invoke rejeitar com "An object could not be cloned" enquanto a atualização era
+    // baixada em segundo plano. A tela não usa esse objeto; ele fica aqui no processo
+    // principal, de onde nunca deveria ter saído.
     return {
       success: true,
       available,
@@ -1136,8 +1142,7 @@ ipcMain.handle('check-for-updates', async () => {
       availableVersion: availableVersion || app.getVersion(),
       message: available
         ? `Nova versão ${availableVersion} encontrada! O download começou automaticamente.`
-        : `Você já está na versão mais recente (${app.getVersion()}).`,
-      result
+        : `Você já está na versão mais recente (${app.getVersion()}).`
     };
   } catch (err) {
     return { success: false, message: err && err.message ? err.message : 'Falha ao verificar atualização.' };
