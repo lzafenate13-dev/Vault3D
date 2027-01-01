@@ -794,7 +794,7 @@ body.dashboard-body {
 /* Filtro de formatos no cabeçalho da página (antes do Ordenar) */
 .format-filter {
   display: inline-grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(5, auto);
   background: var(--bg-panel);
 }
 .format-filter .sidebar-format-btn { height: 26px; padding: 0 10px; }
@@ -2706,3 +2706,21 @@ body.has-slicer-choice .slicer-split-modal .btn-slicer-caret.is-open { filter: b
 /* SVG sem fatiador que importe SVG: o botão fica desativado e a dica explica o motivo */
 .btn-open-slicer:disabled,
 .btn-slicer-caret:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Diálogos que têm tamanho próprio. A regra geral .edit-card-dialog acima (520 px, carregada por
+   último) os encolhia: Importar URL ficava em retrato e cortava mensagens, e o Personalizar .scad
+   perdia a tela cheia definida em styles.css. */
+.edit-card-dialog.import-url-dialog {
+  width: min(960px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+}
+.edit-card-dialog.import-url-dialog .edit-card-body { overflow-y: auto; }
+.edit-card-dialog.scad-customizer-dialog {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+}

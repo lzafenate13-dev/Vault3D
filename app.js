@@ -349,6 +349,8 @@ const btnCancelSelection = document.getElementById('btnCancelSelection');
  */
 let currentAppVersion = '';
 let manualUpdateCheckRunning = false;
+// Em que ponto está o download da atualização: idle | downloading | downloaded
+let updateFlowState = 'idle';
 
 function setUpdatePanelStatus(message, kind = '') {
   const box = document.getElementById('updateStatusBox');
@@ -453,22 +455,36 @@ function setupDesktopUpdater() {
   window.electronAPI.onUpdateStatus((data) => {
     if (!data || !data.status) return;
     if (data.status === 'checking') {
+      updateFlowState = 'idle';
       setUpdatePanelStatus('Verificando se existe uma nova versão...', 'busy');
       if (banner) banner.style.display = 'none';
     } else if (data.status === 'available') {
+      updateFlowState = 'downloading';
       setUpdateBanner(true, '📥', `Nova versão ${data.version || ''} encontrada! Baixando atualização...`, false);
       setUpdatePanelStatus(`Nova versão ${data.version || ''} encontrada! Baixando automaticamente...`, 'busy');
     } else if (data.status === 'downloading') {
       setUpdateBanner(true, '⏳', `Baixando atualização: ${data.percent || 0}% concluído...`, false);
       setUpdatePanelStatus(`Baixando atualização: ${data.percent || 0}% concluído...`, 'busy');
     } else if (data.status === 'downloaded') {
+      updateFlowState = 'downloaded';
       setUpdateBanner(true, '🚀', `Versão ${data.version || ''} pronta para instalar!`, true);
       setUpdatePanelStatus(`Versão ${data.version || ''} baixada e pronta para instalar. Clique em "Reiniciar e Instalar" quando quiser.`, 'ok');
     } else if (data.status === 'not-available') {
+      updateFlowState = 'idle';
       setUpdateBanner(false);
       setUpdatePanelStatus(`Você já está na versão mais recente (${data.version || currentAppVersion}).`, 'ok');
     } else if (data.status === 'error') {
       console.warn('Auto-updater desktop:', data.message);
+      if (updateFlowState === 'downloading' || updateFlowState === 'downloaded') {
+        // Aviso do atualizador no meio do download (por exemplo, quando o download diferencial falha e
+        // ele passa a baixar o arquivo inteiro): a atualização continua, não é falha da verificação.
+        const where = updateFlowState === 'downloaded'
+          ? 'A atualização já foi baixada e está pronta para instalar.'
+          : 'O download continua em segundo plano.';
+        setUpdatePanelStatus('Aviso do atualizador: ' + (data.message || 'erro desconhecido') + ' ' + where, 'info');
+        return;
+      }
+      updateFlowState = 'idle';
       setUpdateBanner(false);
       setUpdatePanelStatus('Falha ao verificar atualização: ' + (data.message || 'erro desconhecido'), 'error');
     }

@@ -44,20 +44,22 @@ test('achata pastas e encontra arquivos .scad aninhados', () => {
   assert.deepEqual(findScadFiles(null), []);
 });
 
-test('monta endpoints de download espelhando o customizer, com região', () => {
+test('monta endpoints de download espelhando o site, com região', () => {
   const endpoints = buildScadEndpoints('3899969', { name: 'Kit.scad', unikey: 'u1', dirName: 'src' });
-  // 5 variações de query × 2 hosts (global e China)
-  assert.equal(endpoints.length, 10);
-  // Espelho da tela Personalizar do site: unikey + modelName juntos, type=download
-  assert.match(endpoints[0], /\/design\/3899969\/model\?modelFileName=Kit\.scad&modelType=scad&key=u1&modelName=Kit\.scad&dirName=src&type=download$/);
-  // Variante preview (o customizador carrega o código por aqui), depois da variante antiga por unikey
-  assert.match(endpoints[4], /key=u1&modelName=Kit\.scad&dirName=src&type=preview$/);
+  // 6 variações de query × 3 hosts (gateway do site, API global, API da China)
+  assert.equal(endpoints.length, 18);
+  // Primeiro o pedido na forma exata do site, no gateway do site
+  assert.equal(endpoints[0], 'https://makerworld.com/api/v1/design-service/design/3899969/model?modelFileName=Kit.scad&modelType=scad&key=u1&type=download&modelName=Kit.scad&dirName=src');
+  // Variante preview (o customizador carrega o código por aqui)
+  assert.ok(endpoints.some(u => /key=u1&modelName=Kit\.scad&dirName=src&type=preview$/.test(u)));
   // Pacote all.zip por último, um por host
-  assert.match(endpoints[8], /modelType=all&type=download$/);
-  assert.match(endpoints[9], /modelType=all&type=download$/);
+  assert.equal(endpoints[15], 'https://makerworld.com/api/v1/design-service/design/3899969/model?modelType=all&type=download');
+  assert.equal(endpoints[17], 'https://api.bambulab.cn/v1/design-service/design/3899969/model?modelType=all&type=download');
+  // Região China: a API da China vem antes da global
   const cn = buildScadEndpoints('1', { name: 'a.scad', unikey: '' }, 'china');
-  assert.equal(cn.length, 4);
-  assert.ok(cn[0].startsWith('https://api.bambulab.cn/'));
+  assert.equal(cn.length, 6);
+  assert.ok(cn[1].startsWith('https://api.bambulab.cn/'));
+  assert.ok(cn[2].startsWith('https://api.bambulab.com/'));
   assert.match(cn[0], /modelFileName=a\.scad&modelType=scad&type=download/);
 });
 

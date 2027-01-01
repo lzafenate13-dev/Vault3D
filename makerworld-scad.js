@@ -33,10 +33,45 @@ function findScadFiles(design) {
   }));
 }
 
+/**
+ * Hosts na ordem de tentativa: o gateway JSON que o próprio site do MakerWorld usa
+ * (makerworld.com/api, sem desafio do Cloudflare), depois a API pública global e a da China.
+ */
 function hostList(region) {
   return String(region) === 'china'
-    ? ['https://api.bambulab.cn', 'https://api.bambulab.com']
-    : ['https://api.bambulab.com', 'https://api.bambulab.cn'];
+    ? ['https://makerworld.com/api', 'https://api.bambulab.cn', 'https://api.bambulab.com']
+    : ['https://makerworld.com/api', 'https://api.bambulab.com', 'https://api.bambulab.cn'];
+}
+
+/**
+ * Pedido igual ao do navegador logado no site: o token vai também como cookie da sessão
+ * e com os cabeçalhos de cliente que o gateway espera (X-BBL-*). Só com o Bearer, as rotas
+ * de download respondem HTTP 400 nos modelos recentes.
+ */
+function browserLikeHeaders(token) {
+  return {
+    'Authorization': 'Bearer ' + token,
+    'Cookie': 'token=' + token,
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': 'https://makerworld.com/',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'X-BBL-Client-Type': 'web',
+    'X-BBL-Client-Version': '00.00.00.01',
+    'X-BBL-App-Source': 'makerworld',
+    'X-BBL-Client-Name': 'MakerWorld'
+  };
+}
+
+/** Mensagem de erro do corpo da resposta, quando existe (ex.: {"code":1,"error":"..."}) */
+async function httpErrorDetail(res) {
+  try {
+    const text = (await res.text()).slice(0, 400);
+    const m = /"error"\s*:\s*"([^"]+)"/.exec(text);
+    return m ? ' (' + m[1].slice(0, 160) + ')' : '';
+  } catch (_) {
+    return '';
+  }
 }
 
 /**
@@ -59,6 +94,16 @@ function buildScadEndpoints(modelId, file, region) {
     }
   };
   if (key) {
+    // Primeiro o pedido na forma exata que o site faz (todos os parâmetros, nesta ordem)
+    const siteQuery = new URLSearchParams({
+      modelFileName: file.name || '',
+      modelType: 'scad',
+      key: file.unikey || '',
+      type: 'download',
+      modelName: file.name || '',
+      dirName: file.dirName || ''
+    }).toString();
+    push(siteQuery);
     push(`modelFileName=${name}&modelType=scad&key=${key}&modelName=${name}&dirName=${dirName}&type=download`);
     push(`modelFileName=&modelType=scad&key=${key}&type=download&modelName=${name}&dirName=${dirName}`);
     push(`modelFileName=${name}&modelType=scad&key=${key}&modelName=${name}&dirName=${dirName}&type=preview`);
@@ -121,7 +166,7 @@ async function downloadMakerworldScad({ modelId, designId, file, token, region }
     throw new Error('O download do .scad exige o id numérico do design do MakerWorld ' +
       '(o número que aparece em makerworld.com/pt/models/NNNNNN-...).');
   }
-  const headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json, application/octet-stream, text/plain' };
+  const headers = browserLikeHeaders(token);
   const endpoints = buildScadEndpoints(numericId, file, region);
   const failures = [];
   let authFailures = 0;
@@ -140,7 +185,7 @@ async function downloadMakerworldScad({ modelId, designId, file, token, region }
       continue;
     }
     if (!res.ok) {
-      fail('HTTP ' + res.status, res.status === 401 || res.status === 403);
+      fail('HTTP ' + res.status + await httpErrorDetail(res), res.status === 401 || res.status === 403);
       continue;
     }
     let buffer;

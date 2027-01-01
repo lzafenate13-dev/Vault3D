@@ -24,6 +24,8 @@ function findOpenSCAD(explicitPath) {
       candidates.push(path.join(root, 'OpenSCAD', 'openscad.exe'));
     }
     if (process.env.LOCALAPPDATA) {
+      // Instalação "só para este usuário" (a mais comum): também traz o executável de console
+      candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'OpenSCAD', 'openscad.com'));
       candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'OpenSCAD', 'openscad.exe'));
     }
     for (const dir of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
@@ -37,7 +39,13 @@ function findOpenSCAD(explicitPath) {
   } else {
     candidates.push('/usr/bin/openscad', '/usr/local/bin/openscad', '/snap/bin/openscad');
   }
-  const exe = candidates.find(existsFile);
+  let exe = candidates.find(existsFile);
+  // O executável gráfico (openscad.exe) não devolve a saída nem o motivo de um erro; o de console
+  // (openscad.com), que vem na mesma pasta, devolve. Damos preferência a ele nos comandos.
+  if (exe && /\.exe$/i.test(exe)) {
+    const consoleExe = exe.replace(/\.exe$/i, '.com');
+    if (existsFile(consoleExe)) exe = consoleExe;
+  }
   return exe ? { exe, isConsole: /\.com$/i.test(exe) } : null;
 }
 
@@ -87,6 +95,16 @@ function cleanLog(log) {
     .slice(0, 12)
     .join('\n')
     .trim();
+}
+
+/** Últimas linhas do log bruto: quando não há linha de ERROR/WARNING, é o que explica a falha. */
+function tailLog(log) {
+  return String(log || '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean)
+    .slice(-8)
+    .join('\n');
 }
 
 function abortRender(renderId) {
@@ -176,7 +194,8 @@ async function runOpenSCAD({ scadPath, overridesText, outputPath, format, timeou
     // funciona tanto para arquivos com geometria no topo quanto para módulos PMM.
     const defineArgs = parseOverrideLines(String(overridesText || ''));
     const tempOut = path.join(tempDir, 'output.' + ext);
-    child = execFile(found.exe, ['-o', tempOut, ...defineArgs, 'render.scad'], {
+    // --enable=all liga os recursos experimentais, como no servidor do Parametric Model Maker
+    child = execFile(found.exe, ['-o', tempOut, '--enable=all', ...defineArgs, 'render.scad'], {
       cwd: tempDir,
       windowsHide: true,
       timeout: Number(timeoutMs) || 180000,
@@ -195,7 +214,12 @@ async function runOpenSCAD({ scadPath, overridesText, outputPath, format, timeou
         if (signal === 'SIGTERM' || signal === 'SIGKILL') {
           resolve({ ok: false, canceled: true, error: 'Renderização cancelada.', log: cleanLog(log) });
         } else if (code !== 0) {
-          resolve({ ok: false, error: cleanLog(log) || ('OpenSCAD encerrou com código ' + code + '.'), log: cleanLog(log) });
+          const detail = cleanLog(log) || tailLog(log);
+          resolve({
+            ok: false,
+            error: detail || ('OpenSCAD encerrou com código ' + code + ' sem informar o motivo (executável: ' + path.basename(found.exe) + ').'),
+            log: cleanLog(log)
+          });
         } else if (!existsFile(tempOut) || fs.statSync(tempOut).size === 0) {
           resolve({ ok: false, error: 'O OpenSCAD não gerou geometria para estes parâmetros.', log: cleanLog(log) });
         } else {

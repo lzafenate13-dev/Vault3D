@@ -416,12 +416,13 @@ async function makerworldDownloadUrl(modelId, profileId, instanceId) {
     ? ['https://api.bambulab.cn', 'https://api.bambulab.com']
     : ['https://api.bambulab.com', 'https://api.bambulab.cn'];
 
-  // O link assinado do 3MF vem de /instance/{instanceId}/f3mf (campo "url" no topo do JSON);
-  // /iot-service/api/user/profile devolve os metadados do perfil e, em alguns casos, o "url".
+  // O link assinado do 3MF vem de /iot-service/api/user/profile/{profileId}?model_id={modelId}
+  // (campo "url" no topo do JSON): é a rota confiável. A rota antiga /instance/{id}/f3mf
+  // responde HTTP 400 nos modelos recentes e fica só como reserva.
   const endpoints = [];
+  for (const host of hosts) endpoints.push(host + '/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId));
   const instance = encodeURIComponent(String(instanceId || profileId || modelId));
   for (const host of hosts) endpoints.push(host + '/v1/design-service/instance/' + instance + '/f3mf?type=download');
-  for (const host of hosts) endpoints.push(host + '/v1/iot-service/api/user/profile/' + encodeURIComponent(profileId) + '?model_id=' + encodeURIComponent(modelId));
 
   let authStatus = 0;
   let okButNoUrl = false;
@@ -435,10 +436,8 @@ async function makerworldDownloadUrl(modelId, profileId, instanceId) {
       continue;
     }
     if (!res.ok) {
-      if (res.status !== 401 && res.status !== 403) {
-        throw new Error('MakerWorld/Bambu Cloud respondeu HTTP ' + res.status + ' ao buscar o link de download.');
-      }
-      authStatus = authStatus || res.status;
+      // Qualquer erro (inclusive o 400 da rota antiga) só passa para a próxima tentativa
+      if (res.status === 401 || res.status === 403) authStatus = authStatus || res.status;
       failures.push(new URL(endpoint).host + ' HTTP ' + res.status);
       continue;
     }

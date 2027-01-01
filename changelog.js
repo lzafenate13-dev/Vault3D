@@ -13,8 +13,8 @@ export const CHANGELOG = [
       { icon: 'shield', title: 'Operações só nas pastas conectadas', text: 'Renomear, mover, enviar à Lixeira, backup e leitura de modelos passam a exigir que o arquivo esteja em uma pasta conectada. O OpenSCAD usado pelo app é sempre o detectado ou o configurado, nunca um caminho informado pela tela.' },
       { icon: 'shield', title: 'Login por link de acesso mais seguro', text: 'Um link de acesso aberto a partir de outro site só é aceito se pertencer ao e-mail digitado no app; tokens de outra conta são recusados.' },
       { icon: 'settings', title: 'Banco local mais confiável', text: 'As últimas alterações são gravadas ao fechar o app. Se o arquivo do banco estiver corrompido, o app avisa, guarda uma cópia e recria o banco em vez de seguir sem salvar nada.' },
-      { icon: 'layers', title: 'Leitura de arquivos 3D mais robusta', text: 'STL truncado ou escrito em maiúsculas, objetos de 3MF referenciados por componente e pacotes grandes demais passam a ser tratados sem quebrar a miniatura ou os detalhes.' },
-      { icon: 'offline', title: 'Abre com o visual completo sem internet', text: 'As fontes do app agora vêm embutidas, sem consultar o Google ao abrir. Renomear uma categoria não invalida mais a visualização 3D, a Lixeira e o mover dos arquivos dela.' }
+      { icon: 'layers', title: 'Importar URL e Personalizar .scad em tela larga', text: 'As duas telas ocupam a largura necessária (a de personalização usa a tela inteira), sem cortar informações. O download de modelos recentes do MakerWorld passa a usar o mesmo caminho do site, o filtro de formato mostra os cinco botões em uma linha e o OpenSCAD usado nos comandos passa a informar o motivo de uma falha.' },
+      { icon: 'offline', title: 'Abre com o visual completo sem internet', text: 'As fontes do app agora vêm embutidas, sem consultar o Google ao abrir. A leitura de arquivos 3D fica mais robusta (STL truncado ou em maiúsculas, objetos de 3MF, pacotes grandes) e renomear uma categoria não invalida mais a visualização 3D, a Lixeira e o mover dos arquivos dela.' }
     ]
   },
   {
