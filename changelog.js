@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.26',
+    date: '2027-01-01',
+    title: 'Atualização',
+    items: [
+      { icon: 'star', title: 'Atualização', text: 'Atualização para a versão 1.7.26.' }
+    ]
+  },
+  {
     version: '1.7.25',
     date: '2027-01-01',
     title: 'Atualização',
