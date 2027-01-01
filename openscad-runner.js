@@ -91,7 +91,9 @@ function copyCompanionFiles(srcDir, destDir, depth = 0) {
 function cleanLog(log) {
   return String(log || '')
     .split(/\r?\n/)
-    .filter(l => /\bERROR\b|\bWARNING\b|WARNING|error|syntax/i.test(l))
+    // "unrecognised option"/"unknown option" precisa entrar aqui: sem isso, a falha
+    // mostrava duas linhas da ajuda do OpenSCAD em vez do motivo real (a opção rejeitada).
+    .filter(l => /\bERROR\b|\bWARNING\b|WARNING|error|syntax|unrecogni[sz]ed option|unknown option/i.test(l))
     .slice(0, 12)
     .join('\n')
     .trim();
@@ -150,6 +152,16 @@ function parseOverrideLines(text) {
 }
 
 /**
+ * Argumentos do comando de renderização: apenas opções que qualquer OpenSCAD aceita.
+ * As builds estáveis oficiais (2019.05, 2021.01) não têm a opção --enable (ela só é
+ * compilada nas builds experimentais); ao receber uma opção desconhecida, o OpenSCAD
+ * imprime a ajuda inteira e encerra com código 1, sem renderizar nada.
+ */
+function buildRenderArgs(tempOut, defineArgs) {
+  return ['-o', tempOut, ...defineArgs, 'render.scad'];
+}
+
+/**
  * Compila um .scad com overrides de parâmetros usando o OpenSCAD instalado.
  * O result file é copiado para `outputPath`; o diretório temporário é removido.
  */
@@ -194,8 +206,7 @@ async function runOpenSCAD({ scadPath, overridesText, outputPath, format, timeou
     // funciona tanto para arquivos com geometria no topo quanto para módulos PMM.
     const defineArgs = parseOverrideLines(String(overridesText || ''));
     const tempOut = path.join(tempDir, 'output.' + ext);
-    // --enable=all liga os recursos experimentais, como no servidor do Parametric Model Maker
-    child = execFile(found.exe, ['-o', tempOut, '--enable=all', ...defineArgs, 'render.scad'], {
+    child = execFile(found.exe, buildRenderArgs(tempOut, defineArgs), {
       cwd: tempDir,
       windowsHide: true,
       timeout: Number(timeoutMs) || 180000,
@@ -254,4 +265,4 @@ function openInOpenSCAD(scadPath, exePath) {
   }
 }
 
-module.exports = { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, openInOpenSCAD };
+module.exports = { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, openInOpenSCAD, buildRenderArgs, cleanLog };

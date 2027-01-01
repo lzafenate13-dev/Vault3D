@@ -6,11 +6,28 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender } = require('../openscad-runner.js');
+const { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, buildRenderArgs, cleanLog } = require('../openscad-runner.js');
 const JSZip = require('jszip');
 
 // Estes testes compilam de verdade: pulam quando o OpenSCAD não está instalado (ex.: CI, máquina nova)
 const SKIP_WITHOUT_OPENSCAD = findOpenSCAD() ? false : 'OpenSCAD não instalado nesta máquina';
+
+test('comando de renderização usa só opções que qualquer OpenSCAD aceita', () => {
+  const out = path.join('saida', 'output.stl');
+  const args = buildRenderArgs(out, ['-D', 'w=40']);
+  assert.deepEqual(args, ['-o', out, '-D', 'w=40', 'render.scad']);
+  // --enable=all derruba as builds estáveis oficiais (a opção não existe lá: o OpenSCAD
+  // imprime a ajuda e encerra com código 1). Nenhuma opção experimental pode voltar aqui.
+  assert.ok(!args.some(a => a.startsWith('--')), 'args não podem depender de opções experimentais');
+});
+
+test('log de falha mostra a opção rejeitada pelo OpenSCAD', () => {
+  const log = "unrecognised option '--enable=all'\n\nUsage: openscad [options] file.scad\n" +
+    "  -q [ --quiet ]               quiet mode (don't print anything *except* \n" +
+    "                               errors)\n  --hardwarnings               Stop on the first warning\n";
+  const limpo = cleanLog(log);
+  assert.match(limpo, /unrecognised option '--enable=all'/);
+});
 
 test('localiza o OpenSCAD instalado e lê a versão', { skip: SKIP_WITHOUT_OPENSCAD }, async () => {
   const found = findOpenSCAD();

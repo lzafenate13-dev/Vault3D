@@ -22,8 +22,13 @@ test('prefere o executável de console (openscad.com) ao lado do gráfico (opens
     const found = findOpenSCAD(exe);
     assert.equal(found.exe, com);
     assert.equal(found.isConsole, true);
-    // Caminho inexistente sem outros instalados não encontra nada
-    assert.equal(findOpenSCAD(path.join(dir, 'nada.exe')), null);
+    // Caminho inexistente nunca é devolvido: sem outro OpenSCAD na máquina não acha
+    // nada; com um instalado (ex.: C:\Program Files\OpenSCAD), cai para a instalação real.
+    const fallback = findOpenSCAD(path.join(dir, 'nada.exe'));
+    if (fallback) {
+      assert.ok(fs.existsSync(fallback.exe), 'deve cair para uma instalação que existe');
+      assert.notEqual(path.resolve(fallback.exe), path.resolve(path.join(dir, 'nada.exe')));
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
