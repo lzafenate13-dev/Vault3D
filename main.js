@@ -521,13 +521,13 @@ async function printablesDownloadUrl(modelId, fileId) {
 }
 
 async function importModelFromUrl(payload) {
-  const url = String(payload.url || '').trim();
+  const pageUrl = String(payload.url || '').trim();
   const targetFolderId = payload.folderId;
   // Id numérico do design MakerWorld (vazio para Printables): necessário para baixar o .scad
   let numericDesignId = '';
-  try { numericDesignId = extractMakerWorldModelId(url); } catch (_) {}
+  try { numericDesignId = extractMakerWorldModelId(pageUrl); } catch (_) {}
   const selected = Array.isArray(payload.files) ? payload.files : [];
-  if (!url) return { ok: false, message: 'URL vazia.' };
+  if (!pageUrl) return { ok: false, message: 'URL vazia.' };
   if (!selected.length) return { ok: false, message: 'Nenhum arquivo selecionado.' };
 
   // Prioriza o caminho resolvido pelo renderizador (state.folderDiskPaths), depois o SQLite.
@@ -562,7 +562,8 @@ async function importModelFromUrl(payload) {
       }
       let dl;
       let scadSession = null;
-      let url;
+      let downloadUrl = '';
+      let sourceFileName = name;
       if (file.typeName === 'scad') {
         const token = String(vaultDb.getSetting('makerworld_token') || '').trim();
         const region = vaultDb.getSetting('makerworld_region') || '';
@@ -578,13 +579,14 @@ async function importModelFromUrl(payload) {
         if (result.companionFiles && result.companionFiles.length) {
           scadSession = writeScadSession(result.scadText, path.basename(destPath), result.companionFiles, 'mw-import-' + Date.now());
         }
-        url = result.sourceUrl;
+        sourceFileName = result.fileName || name;
+        downloadUrl = result.sourceUrl || '';
       } else if (file.source === 'makerworld') {
-        url = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
-        dl = await downloadToFile(url, destPath);
+        downloadUrl = await makerworldDownloadUrl(file.parentId, file.id, file.instanceId);
+        dl = await downloadToFile(downloadUrl, destPath);
       } else {
-        url = await printablesDownloadUrl(file.parentId, file.id);
-        dl = await downloadToFile(url, destPath);
+        downloadUrl = await printablesDownloadUrl(file.parentId, file.id);
+        dl = await downloadToFile(downloadUrl, destPath);
       }
       const st = fs.statSync(destPath);
       const ext = path.extname(name).toLowerCase().replace('.', '');
@@ -593,7 +595,8 @@ async function importModelFromUrl(payload) {
       const lastModified = Math.round(st.mtimeMs);
       const metaKey = `${ext === '3mf' ? 's4:' : ''}${folderName}:${relPath}:${st.size}:${lastModified}`;
       vaultDb.upsertModel({ key: metaKey, folderName, relPath, name, ext, size: st.size, lastModified });
-      vaultDb.setCustomLink(metaKey, url);
+      // A URL salva como link do modelo é a da página de origem, não o link assinado do CDN
+      vaultDb.setCustomLink(metaKey, pageUrl);
       // Baixa a imagem de prévia e grava ao lado do arquivo para vincular ao Modelo
       let thumbPath = null;
       let thumbnailDataUrl = null;
@@ -604,14 +607,14 @@ async function importModelFromUrl(payload) {
           if (preview) { thumbPath = preview.thumbPath; thumbnailDataUrl = preview.dataUrl; }
         } catch (_) {}
       }
-      vaultDb.addImportHistory({ source: file.source, url, modelName: name, folderPath: destPath, status: 'ok', message: '' });
-      imported.push({ name, path: destPath, size: dl.size, source: file.source, typeName: ext, thumbnailPath: thumbPath, thumbnailDataUrl, scadSession, customLink: url, metaKey, folderName, relPath, lastModified, fileName: result.fileName });
+      vaultDb.addImportHistory({ source: file.source, url: pageUrl, modelName: name, folderPath: destPath, status: 'ok', message: '' });
+      imported.push({ name, path: destPath, size: dl.size, source: file.source, typeName: ext, thumbnailPath: thumbPath, thumbnailDataUrl, scadSession, customLink: pageUrl, metaKey, folderName, relPath, lastModified, fileName: sourceFileName });
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
       const friendly = file.typeName === 'scad' && /Token MakerWorld\/Bambu inválido|exige o token da conta Bambu Lab/i.test(msg)
         ? msg + ' Use "Selecionar arquivo .scad baixado e vincular" para escolher o .scad baixado no site e ligá-lo à prévia do modelo.'
         : msg;
-      vaultDb.addImportHistory({ source: file.source || '', url, modelName: file.name || '', folderPath: destDir, status: 'error', message: friendly });
+      vaultDb.addImportHistory({ source: file.source || '', url: pageUrl, modelName: file.name || '', folderPath: destDir, status: 'error', message: friendly });
       errors.push({ name: file.name, message: friendly });
     }
   }
