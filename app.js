@@ -4537,7 +4537,7 @@ function renderImportOptions() {
   if (scadHint) {
     const protectedOnly = scadFiles.length > 0 && scadFiles.every(f => f.protected === true);
     scadHint.textContent = protectedOnly
-      ? 'Este modelo tem ' + scadFiles.length + ' arquivo(s) .scad, mas o criador protegeu o código-fonte. Se o MakerWorld não liberar o download do .scad, abra "Personalizar" no site, baixe o arquivo e use "Abrir arquivo .scad local" para ajustar parâmetros e salvar o 3MF aqui.'
+      ? 'Este modelo tem ' + scadFiles.length + ' arquivo(s) .scad do Parametric Model Maker. O marcador "protegido" é o estado normal desses arquivos e não bloqueia o download: o Vault3D baixa com a sua conta Bambu Lab (marque o arquivo para importar ou clique em "Personalizar (.scad)"). Se o download falhar, baixe o .scad na tela "Personalizar" do site do MakerWorld e use "Selecionar .scad baixado e vincular".'
       : scadFiles.length
         ? 'Este modelo expõe ' + scadFiles.length + ' arquivo(s) .scad para personalização com o OpenSCAD instalado. Ajuste os parâmetros, veja a prévia 3D e salve o 3MF/STL direto na biblioteca.'
         : 'Modelos criados no Parametric Model Maker podem ser ajustados aqui com visualização 3D e salvos diretamente como 3MF/STL. Também é possível abrir um arquivo .scad do computador.';

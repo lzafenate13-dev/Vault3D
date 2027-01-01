@@ -26,14 +26,21 @@ test('achata pastas e encontra arquivos .scad aninhados', () => {
   assert.deepEqual(findScadFiles(null), []);
 });
 
-test('monta endpoints de download por unikey e pacote all, com região', () => {
+test('monta endpoints de download espelhando o customizer, com região', () => {
   const endpoints = buildScadEndpoints('3899969', { name: 'Kit.scad', unikey: 'u1', dirName: 'src' });
-  assert.equal(endpoints.length, 6);
-  assert.match(endpoints[0], /\/design\/3899969\/model\?modelFileName=&modelType=scad&key=u1/);
-  assert.match(endpoints[0], /dirName=src/);
-  assert.match(endpoints[endpoints.length - 1], /modelType=all&type=download/);
+  // 5 variações de query × 2 hosts (global e China)
+  assert.equal(endpoints.length, 10);
+  // Espelho da tela Personalizar do site: unikey + modelName juntos, type=download
+  assert.match(endpoints[0], /\/design\/3899969\/model\?modelFileName=Kit\.scad&modelType=scad&key=u1&modelName=Kit\.scad&dirName=src&type=download$/);
+  // Variante preview (o customizador carrega o código por aqui), depois da variante antiga por unikey
+  assert.match(endpoints[4], /key=u1&modelName=Kit\.scad&dirName=src&type=preview$/);
+  // Pacote all.zip por último, um por host
+  assert.match(endpoints[8], /modelType=all&type=download$/);
+  assert.match(endpoints[9], /modelType=all&type=download$/);
   const cn = buildScadEndpoints('1', { name: 'a.scad', unikey: '' }, 'china');
+  assert.equal(cn.length, 4);
   assert.ok(cn[0].startsWith('https://api.bambulab.cn/'));
+  assert.match(cn[0], /modelFileName=a\.scad&modelType=scad&type=download/);
 });
 
 test('reconhece texto .scad e rejeita zip/HTML', () => {

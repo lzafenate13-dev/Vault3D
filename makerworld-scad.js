@@ -39,22 +39,32 @@ function hostList(region) {
     : ['https://api.bambulab.com', 'https://api.bambulab.cn'];
 }
 
-/** Ordem de tentativas: arquivo individual (o mesmo do botão Personalizar), depois pacote all.zip. */
+/**
+ * Ordem de tentativas: espelho da tela "Personalizar" do site do MakerWorld
+ * (unikey + modelName + designId juntos), variantes do arquivo individual —
+ * inclusive type=preview, que o customizer usa para carregar o código — e, por
+ * último, o pacote all.zip. O marcador "protected" é o estado normal dos
+ * arquivos do Parametric Model Maker e não bloqueia o download de uma conta
+ * conectada: a própria URL do customizador no site carrega protected=true.
+ */
 function buildScadEndpoints(modelId, file, region) {
   const endpoints = [];
   const id = encodeURIComponent(String(modelId));
   const name = encodeURIComponent(file.name || '');
   const key = encodeURIComponent(file.unikey || '');
   const dirName = encodeURIComponent(file.dirName || '');
-  for (const host of hostList(region)) {
-    if (key) {
-      endpoints.push(`${host}/v1/design-service/design/${id}/model?modelFileName=&modelType=scad&key=${key}&type=download&modelName=${name}&dirName=${dirName}`);
+  const push = (query) => {
+    for (const host of hostList(region)) {
+      endpoints.push(`${host}/v1/design-service/design/${id}/model?${query}`);
     }
-    endpoints.push(`${host}/v1/design-service/design/${id}/model?modelFileName=${name}&modelType=scad&type=download&dirName=${dirName}`);
+  };
+  if (key) {
+    push(`modelFileName=${name}&modelType=scad&key=${key}&modelName=${name}&dirName=${dirName}&type=download`);
+    push(`modelFileName=&modelType=scad&key=${key}&type=download&modelName=${name}&dirName=${dirName}`);
+    push(`modelFileName=${name}&modelType=scad&key=${key}&modelName=${name}&dirName=${dirName}&type=preview`);
   }
-  for (const host of hostList(region)) {
-    endpoints.push(`${host}/v1/design-service/design/${id}/model?modelType=all&type=download`);
-  }
+  push(`modelFileName=${name}&modelType=scad&type=download&dirName=${dirName}`);
+  push('modelType=all&type=download');
   return endpoints;
 }
 
@@ -88,8 +98,11 @@ function pickScadFromZip(zip, preferredName) {
 }
 
 /**
- * Baixa o .scad de um design autenticado do MakerWorld.
- * Devolve o texto do script, o nome do arquivo e os arquivos auxiliares do ZIP (fontes/SVG/STL).
+ * Baixa o .scad de um design do MakerWorld com o token da conta Bambu Lab.
+ * O marcador "protected" é o estado normal dos arquivos do Parametric Model
+ * Maker e não impede o download para uma conta conectada: a tela "Personalizar"
+ * do site baixa o mesmo arquivo. Devolve o texto do script, o nome do arquivo e
+ * os arquivos auxiliares do ZIP (fontes/SVG/STL).
  */
 async function downloadMakerworldScad({ modelId, file, token, region }) {
   if (!token) {
@@ -98,39 +111,39 @@ async function downloadMakerworldScad({ modelId, file, token, region }) {
     err.auth = true;
     throw err;
   }
-  const headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json, application/octet-stream' };
+  const headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json, application/octet-stream, text/plain' };
   const endpoints = buildScadEndpoints(modelId, file, region);
   const failures = [];
-  let sawAuthError = false;
+  let authFailures = 0;
+  let otherFailures = 0;
+  const fail = (msg, isAuth) => {
+    failures.push(msg);
+    if (isAuth) authFailures++; else otherFailures++;
+  };
 
   for (const endpoint of endpoints) {
     let res;
     try {
       res = await fetch(endpoint, { headers, redirect: 'follow' });
     } catch (_) {
-      failures.push(new URL(endpoint).host + ' erro de rede');
+      fail(new URL(endpoint).host + ' erro de rede', false);
       continue;
     }
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        sawAuthError = true;
-        failures.push('HTTP ' + res.status);
-        continue;
-      }
-      failures.push('HTTP ' + res.status);
+      fail('HTTP ' + res.status, res.status === 401 || res.status === 403);
       continue;
     }
     let buffer;
     const contentType = String(res.headers.get('content-type') || '');
     if (/json/i.test(contentType)) {
       let data;
-      try { data = await res.json(); } catch (_) { continue; }
+      try { data = await res.json(); } catch (_) { fail('resposta JSON inválida', false); continue; }
       const signed = extractDownloadUrl(data);
-      if (!signed) continue;
+      if (!signed) { fail('resposta sem link de download', false); continue; }
       try {
         buffer = await readHttpBuffer(signed);
       } catch (err) {
-        failures.push('CDN ' + (err.status || 'erro'));
+        fail('CDN ' + (err.status || 'erro'), false);
         continue;
       }
     } else {
@@ -146,14 +159,14 @@ async function downloadMakerworldScad({ modelId, file, token, region }) {
     }
     if (buffer[0] === 0x50 && buffer[1] === 0x4b) {
       let zip;
-      try { zip = await JSZip.loadAsync(buffer); } catch (_) { continue; }
+      try { zip = await JSZip.loadAsync(buffer); } catch (_) { fail('ZIP corrompido', false); continue; }
       const entryName = pickScadFromZip(zip, file.name);
       if (!entryName) {
-        failures.push('ZIP sem arquivo .scad (arquivo protegido pelo autor)');
+        fail('ZIP sem arquivo .scad', false);
         continue;
       }
       const scadText = await zip.file(entryName).async('string');
-      if (!looksLikeScad(Buffer.from(scadText, 'utf8'))) continue;
+      if (!looksLikeScad(Buffer.from(scadText, 'utf8'))) { fail('ZIP com .scad inválido', false); continue; }
       const companionFiles = [];
       for (const name of Object.keys(zip.files)) {
         if (zip.files[name].dir || name === entryName) continue;
@@ -169,14 +182,18 @@ async function downloadMakerworldScad({ modelId, file, token, region }) {
         companionFiles
       };
     }
-    failures.push('resposta sem código .scad');
+    fail('resposta sem código .scad', false);
   }
 
+  // Só culpamos o token quando TODAS as tentativas voltaram 401/403; um 403
+  // isolado em uma variante (ex.: preview) não significa conta sem acesso.
+  const sawAuthError = authFailures > 0 && otherFailures === 0;
   const err = new Error(sawAuthError
     ? 'Token MakerWorld/Bambu inválido ou sem acesso ao arquivo .scad [' + failures.join(', ') + ']. ' +
       'Entre com sua conta em Configurações → Banco local (SQLite) → "Entrar com conta Bambu Lab".'
-    : 'O autor protegeu este arquivo .scad e o MakerWorld não disponibilizou o código-fonte [' + failures.join(', ') + ']. ' +
-      'Abra "Personalizar" no site do MakerWorld, faça o download do .scad lá e use "Abrir arquivo .scad" no Vault3D.');
+    : 'Não foi possível baixar o .scad do MakerWorld [' + failures.join(', ') + ']. ' +
+      'Confirme o login da conta Bambu Lab em Configurações → Banco local (SQLite) e tente de novo. ' +
+      'Se persistir, baixe o .scad na tela "Personalizar" do site do MakerWorld e use "Selecionar .scad baixado e vincular" no Vault3D.');
   err.auth = sawAuthError;
   throw err;
 }

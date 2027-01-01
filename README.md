@@ -93,7 +93,7 @@ No modal **Importar URL** há a área **Personalizar parâmetros (.scad) com Ope
 
 Um `.scad` que já está em uma pasta conectada aparece na biblioteca como qualquer Modelo: no card dele, o botão **Personalizar** (no lugar de *Abrir no Fatiador*) abre esta mesma tela, com a pasta de destino já apontando para a pasta do modelo.
 
-> **Modelos com `.scad` protegido:** alguns criadores no MakerWorld marcam o código como protegido, e a API não devolve o conteúdo do arquivo. Nesse caso, abra **Personalizar** no site do MakerWorld, baixe o `.scad` disponibilizado lá e use **Abrir arquivo .scad local** no Vault3D. A compilação e o salvamento continuam 100% locais, feitos pelo seu OpenSCAD.
+> **Arquivos `.scad` "protegidos":** o marcador *protegido* é o estado normal dos arquivos do *Parametric Model Maker* e não impede o download: com o login da conta Bambu Lab, o Vault3D baixa o `.scad` tanto no **Importar URL** (marque o arquivo) quanto no **Personalizar (.scad)**. Somente se o download falhar de fato, baixe o `.scad` na tela **Personalizar** do site do MakerWorld e use **Selecionar .scad baixado e vincular**. A compilação e o salvamento continuam 100% locais, feitos pelo seu OpenSCAD.
 
 ---
 

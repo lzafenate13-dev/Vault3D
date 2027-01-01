@@ -569,7 +569,7 @@ async function importModelFromUrl(payload) {
       imported.push({ name, path: destPath, size: dl.size, source: file.source, typeName: ext, thumbnailPath: thumbPath, thumbnailDataUrl, scadSession, customLink: url, metaKey, folderName, relPath, lastModified, fileName: result.fileName });
     } catch (err) {
       const msg = err && err.message ? err.message : String(err);
-      const friendly = file.typeName === 'scad' && /proteg|token|não disponibilizou|HTTP 40[13]/i.test(msg)
+      const friendly = file.typeName === 'scad' && /Token MakerWorld\/Bambu inválido|exige o token da conta Bambu Lab/i.test(msg)
         ? msg + ' Use "Selecionar arquivo .scad baixado e vincular" para escolher o .scad baixado no site e ligá-lo à prévia do modelo.'
         : msg;
       vaultDb.addImportHistory({ source: file.source || '', url, modelName: file.name || '', folderPath: destDir, status: 'error', message: friendly });
