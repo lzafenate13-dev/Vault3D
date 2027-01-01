@@ -1042,7 +1042,7 @@ ipcMain.handle('read-model-thumbnail', async (e, payload) => {
  * MakerWorld (para arquivos baixados do site, que vêm sem o marcador do Vault3D).
  * Grava o marcador na cópia de sessão para as próximas renderizações serem diretas.
  */
-async function resolveClosedSourceFromLink(sourceUrl, fileName) {
+async function resolveClosedSourceFromLink(sourceUrl, fileName, allowUnprotected = false) {
   const url = String(sourceUrl || '');
   if (!/makerworld\.com/i.test(url)) return null;
   let numericId = '';
@@ -1057,7 +1057,9 @@ async function resolveClosedSourceFromLink(sourceUrl, fileName) {
   if (!scadFiles.length) return null;
   const wanted = String(fileName || '').toLowerCase();
   const entry = scadFiles.find(f => String(f.name).toLowerCase() === wanted) || scadFiles[0];
-  if (!entry || !entry.unikey || entry.protected !== true) return null;
+  // No caminho normal só assume código fechado quando a API marca protected; no fallback
+  // de "top level object is empty" qualquer .scad com unikey pode ser de código fechado.
+  if (!entry || !entry.unikey || (!allowUnprotected && entry.protected !== true)) return null;
   return { designId: numericId, unikey: entry.unikey };
 }
 
@@ -1092,6 +1094,7 @@ ipcMain.handle('openscad-render', async (e, payload) => {
         scadText: stripClosedSourceMarker(scadText),
         overridesText: p.overridesText
       });
+      await fs.promises.mkdir(path.dirname(stlPath), { recursive: true });
       await fs.promises.writeFile(stlPath, remote.buffer);
       return { ok: true, outputPath: stlPath, size: remote.buffer.length, log: remote.log, renderId, remote: true, format: 'stl' };
     } catch (err) {
@@ -1112,25 +1115,42 @@ ipcMain.handle('openscad-render', async (e, payload) => {
   // Render local sem geometria (bloco só de parâmetros) + link do MakerWorld:
   // provavelmente é um modelo de código fechado baixado do site — tenta no servidor.
   if (!result.ok && p.sourceUrl && /top level object is empty|não gerou geometria/i.test(String(result.error || ''))) {
-    const resolved = await resolveClosedSourceFromLink(p.sourceUrl, p.fileName);
+    const resolved = await resolveClosedSourceFromLink(p.sourceUrl, p.fileName, true);
     if (resolved) {
       try {
-        await fs.promises.writeFile(p.scadPath, closedSourceMarker(resolved.designId, resolved.unikey) + scadText, 'utf8');
+        await fs.promises.writeFile(p.scadPath, closedSourceMarker(resolved.designId, resolved.unikey) + stripClosedSourceMarker(scadText), 'utf8');
         const remote = await renderMakerworldScad({
           designId: resolved.designId,
           unikey: resolved.unikey,
           token: String(vaultDb.getSetting('makerworld_token') || '').trim(),
           region: vaultDb.getSetting('makerworld_region') || '',
-          scadText,
+          scadText: stripClosedSourceMarker(scadText),
           overridesText: p.overridesText
         });
         const stlPath = path.join(app.getPath('userData'), 'openscad', 'renders', `${renderId}.stl`);
+        await fs.promises.mkdir(path.dirname(stlPath), { recursive: true });
         await fs.promises.writeFile(stlPath, remote.buffer);
         return { ok: true, outputPath: stlPath, size: remote.buffer.length, log: remote.log, renderId, remote: true, format: 'stl' };
-      } catch (_) { /* mantém o erro local */ }
+      } catch (remoteErr) {
+        // Mantém o erro local, mas informa por que a renderização remota não funcionou
+        const remoteMsg = remoteErr && remoteErr.message ? remoteErr.message : String(remoteErr);
+        return { ...result, error: result.error + '\nTentativa no servidor do MakerWorld: ' + remoteMsg };
+      }
     }
   }
-  if (!result.ok) return result;
+  if (!result.ok) {
+    // .scad só com parâmetros (código fechado do MakerWorld) sem link/resolução disponível:
+    // explica o motivo em vez de mostrar apenas as linhas de cache do OpenSCAD.
+    if (/top level object is empty/i.test(String(result.error || ''))) {
+      return {
+        ...result,
+        error: 'Este .scad não contém geometria (modelo de código fechado do MakerWorld: o arquivo traz só os parâmetros). ' +
+          'Abra pelo botão "Personalizar (.scad)" na tela Importar URL com a conta Bambu Lab conectada, ou vincule o link da página do modelo. ' +
+          'Detalhe do OpenSCAD: ' + result.error
+      };
+    }
+    return result;
+  }
   return { ok: true, outputPath, size: result.size, log: result.log, exe: result.exe, renderId };
 });
 
@@ -1411,7 +1431,8 @@ ipcMain.handle('scan-folder-disk', async (event, targetPathOrName) => {
 
 // 5.2. Leitura nativa de arquivo no disco
 ipcMain.handle('read-file', async (event, filePath) => {
-  if (!guards.isModelFilePath(filePath) || !isInsideConnectedFolder(filePath)) {
+  // Pastas conectadas e as prévias STL/3MF que o próprio personalizador renderizou em userData
+  if (!guards.isModelFilePath(filePath) || !(isInsideConnectedFolder(filePath) || guards.isPathInside(openScadDir('renders'), filePath))) {
     throw new Error('Apenas arquivos STL, 3MF, SVG e SCAD podem ser lidos');
   }
   if (!fs.existsSync(filePath)) {

@@ -14,7 +14,7 @@ const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 export const SAMPLE_FOLDER = fileURLToPath(new URL('./fixtures/pasta-exemplo', import.meta.url));
 export const SAMPLE_MODELS = fs.readdirSync(SAMPLE_FOLDER).filter(name => /\.(stl|3mf|svg)$/i.test(name));
 
-export async function launchVault3D() {
+export async function launchVault3D(attempt = 0) {
   const app = await electron.launch({
     args: [ROOT],
     cwd: ROOT,
@@ -36,7 +36,15 @@ export async function launchVault3D() {
   app.windows().forEach(watchWindow);
   app.on('window', watchWindow);
 
-  const userDataDir = await app.evaluate(({ app }) => app.getPath('userData'));
+  let userDataDir;
+  try {
+    userDataDir = await app.evaluate(({ app }) => app.getPath('userData'));
+  } catch (err) {
+    // Falha transitória de inicialização do Electron no Windows (promessa do evaluate coletada)
+    await app.close().catch(() => {});
+    if (attempt < 2) return launchVault3D(attempt + 1);
+    throw err;
+  }
 
   // Pedidos ao Em Alta passam pelo processo principal: contamos sem buscar nada na internet
   await app.evaluate(({ ipcMain }) => {

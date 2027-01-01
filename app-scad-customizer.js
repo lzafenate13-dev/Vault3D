@@ -385,7 +385,8 @@ function updateSaveButton() {
 async function requestPreview() {
   const api = window.electronAPI;
   if (!api || !api.openscadRender || !state.session) return;
-  if (state.detected && state.detected.found === false) {
+  // Modelos de código fechado são renderizados no servidor do MakerWorld, sem OpenSCAD local
+  if (!state.closedSource && state.detected && state.detected.found === false) {
     setOverlay('OpenSCAD não encontrado.');
     return;
   }
@@ -425,7 +426,8 @@ async function requestPreview() {
     state.lastPreviewFormat = 'stl';
     setOverlay('');
     setPreviewLog(res.log || '');
-    refreshSaveName();
+    // Não reescreve o nome do arquivo aqui: o usuário pode ter editado o nome
+    // enquanto uma prévia agendada terminava (isso sobrescrevia o nome ao salvar).
     updateSaveButton();
   } catch (err) {
     if (seq === state.renderSeq) {
