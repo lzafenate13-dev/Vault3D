@@ -1,6 +1,6 @@
 {
   "name": "vault3d",
-  "version": "1.7.22",
+  "version": "1.7.23",
   "description": "Visualizador e Gerenciador 3D para Impressão 3D (STL e 3MF)",
   "main": "main.js",
   "scripts": {
