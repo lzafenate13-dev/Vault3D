@@ -17,6 +17,7 @@ const state = {
   renderSeq: 0,
   renderId: '',
   renderTimer: null,
+  closedSource: false,
   lastPreviewPath: '',
   lastPreviewFormat: '',
   previewBusy: false,
@@ -356,8 +357,21 @@ function renderParams() {
 }
 
 function schedulePreview() {
-  if (state.renderTimer) clearTimeout(state.renderTimer);
+  state.renderTimer = clearTimeout(state.renderTimer);
   state.renderTimer = setTimeout(() => { requestPreview(); }, 450);
+}
+
+/** Modelo de código fechado: só STL (o servidor do MakerWorld devolve STL). */
+function applyClosedSourceFormat() {
+  const fmtEl = el('scadSaveFormat');
+  if (!fmtEl) return;
+  const opt3mf = fmtEl.querySelector('option[value="3mf"]');
+  if (opt3mf) {
+    opt3mf.disabled = state.closedSource === true;
+    opt3mf.textContent = state.closedSource ? '3MF (indisponível para modelos de código fechado)' : '3MF (recomendado)';
+  }
+  if (state.closedSource) fmtEl.value = 'stl';
+  refreshSaveName();
 }
 
 function updateSaveButton() {
@@ -391,7 +405,9 @@ async function requestPreview() {
       scadPath: state.session.scadPath,
       overridesText: overrides,
       format: 'stl',
-      renderId
+      renderId,
+      sourceUrl: (state.session && state.session.sourceUrl) || '',
+      fileName: (state.session && state.session.fileName) || ''
     });
     if (seq !== state.renderSeq) return;
     if (res && res.canceled) return;
@@ -458,6 +474,9 @@ export function openScadCustomizerSession(session) {
   if (!session || !session.scadPath) return;
   state.session = session;
   state.sessionFolderId = session.folderId || '';
+  // Modelo de código fechado do MakerWorld: a geometria só sai do servidor deles, em STL
+  state.closedSource = session.closedSource === true;
+  applyClosedSourceFormat();
   state.parameters = [];
   state.values = {};
   state.renderSeq++;
@@ -530,18 +549,26 @@ async function saveScadModel() {
       scadPath: state.session.scadPath,
       overridesText: overrides,
       format: fmt,
-      renderId
+      renderId,
+      sourceUrl: (state.session && state.session.sourceUrl) || '',
+      fileName: (state.session && state.session.fileName) || ''
     });
     if (!rendered || !rendered.ok) {
       setStatus('Falha ao gerar o arquivo: ' + ((rendered && (rendered.error || rendered.log)) || 'erro desconhecido'), 'error');
       return;
+    }
+    // Modelo de código fechado: a renderização remota devolve STL; salva com o nome certo
+    let saveName = fileName;
+    if (rendered.remote && rendered.format === 'stl' && /\.3mf$/i.test(saveName)) {
+      saveName = saveName.replace(/\.3mf$/i, '.stl');
+      setStatus('Modelos de código fechado do MakerWorld são salvos em STL.', '');
     }
     const res = await api.openscadSaveModel({
       renderPath: rendered.outputPath,
       folderId,
       diskPath: state.getFolderDiskPath(folder),
       subPath: ((el('scadSaveSub') && el('scadSaveSub').value) || '').trim(),
-      fileName,
+      fileName: saveName,
       customLink: (state.session && state.session.sourceUrl) || ''
     });
     if (!res || !res.ok) {

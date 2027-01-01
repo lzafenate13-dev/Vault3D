@@ -265,4 +265,4 @@ function openInOpenSCAD(scadPath, exePath) {
   }
 }
 
-module.exports = { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, openInOpenSCAD, buildRenderArgs, cleanLog };
+module.exports = { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, openInOpenSCAD, buildRenderArgs, cleanLog, parseOverrideLines };

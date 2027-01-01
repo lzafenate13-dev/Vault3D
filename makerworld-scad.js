@@ -2,6 +2,7 @@
 
 const JSZip = require('jszip');
 const { extractDownloadUrl } = require('./makerworld-api');
+const { parseOverrideLines } = require('./openscad-runner');
 
 /** Achata entradas de pasta (children) da lista de arquivos brutos do design. */
 function flattenModelFiles(entries) {
@@ -143,10 +144,185 @@ function pickScadFromZip(zip, preferredName) {
 }
 
 /**
- * Baixa o .scad de um design do MakerWorld com o token da conta Bambu Lab.
- * O marcador "protected" é o estado normal dos arquivos do Parametric Model
- * Maker e não impede o download para uma conta conectada: a tela "Personalizar"
- * do site baixa o mesmo arquivo. Devolve o texto do script, o nome do arquivo e
+ * Marcador no próprio .scad: este arquivo veio de um modelo de código fechado do
+ * MakerWorld e só traz os parâmetros (a geometria é renderizada no servidor deles).
+ * Guarda designId e unikey para a renderização remota sem depender de outro dado.
+ */
+const CLOSED_SOURCE_RE = /\/\*\s*vault3d-makerworld-closed-source\s+designId=(\d+)\s+unikey=([A-Za-z0-9-]+)/;
+
+function closedSourceMarker(designId, unikey) {
+  return '/* vault3d-makerworld-closed-source designId=' + String(designId) + ' unikey=' + String(unikey) + ' */\n';
+}
+
+/** Lê o marcador de código fechado de um .scad (null quando é um arquivo normal). */
+function parseClosedSourceMarker(scadText) {
+  const m = CLOSED_SOURCE_RE.exec(String(scadText || ''));
+  return m ? { designId: m[1], unikey: m[2] } : null;
+}
+
+/** Remove o marcador (o servidor do MakerWorld recebe só o código real). */
+function stripClosedSourceMarker(scadText) {
+  return String(scadText || '').replace(/\/\*\s*vault3d-makerworld-closed-source[^*]*\*\/\r?\n?/, '');
+}
+
+/** Hosts da API para chamadas POST (o gateway makerworld.com/api exige CSRF assinado). */
+function apiHosts(region) {
+  return String(region) === 'china'
+    ? ['https://api.bambulab.cn', 'https://api.bambulab.com']
+    : ['https://api.bambulab.com', 'https://api.bambulab.cn'];
+}
+
+/**
+ * Bloco de parâmetros de um modelo de código fechado (o que a tela "Personalizar"
+ * do site usa). É o único conteúdo de .scad que o MakerWorld entrega para esses
+ * modelos — o botão de código do site exporta exatamente estes parâmetros.
+ */
+async function parseMakerworldScad({ designId, unikey, token, region }) {
+  if (!token) {
+    const err = new Error('Este modelo do MakerWorld exige o login da conta Bambu Lab. ' +
+      'Entre em Configurações → Banco local (SQLite) → "Entrar com conta Bambu Lab".');
+    err.auth = true;
+    throw err;
+  }
+  if (!/^\d+$/.test(String(designId || ''))) {
+    throw new Error('O id numérico do design é obrigatório para ler os parâmetros do modelo.');
+  }
+  const uniqueKey = String(unikey || '').trim();
+  if (!uniqueKey) throw new Error('O unikey do arquivo .scad é obrigatório para ler os parâmetros do modelo.');
+  const body = JSON.stringify({ designId: Number(designId), uniqueKey });
+  const failures = [];
+  for (const host of apiHosts(region)) {
+    let res;
+    try {
+      res = await fetch(host + '/v1/creation-executor-service/scad/parse', {
+        method: 'POST',
+        headers: { ...browserLikeHeaders(token), 'Content-Type': 'application/json' },
+        body
+      });
+    } catch (_) {
+      failures.push(new URL(host).host + ' erro de rede');
+      continue;
+    }
+    if (!res.ok) {
+      failures.push('HTTP ' + res.status + await httpErrorDetail(res));
+      continue;
+    }
+    let data;
+    try { data = await res.json(); } catch (_) { failures.push('resposta inválida'); continue; }
+    if (!data || typeof data.scadCode !== 'string' || !data.scadCode) {
+      failures.push('resposta sem o código dos parâmetros');
+      continue;
+    }
+    const scadText = Buffer.from(data.scadCode, 'base64').toString('utf8');
+    if (!looksLikeScad(Buffer.from(scadText, 'utf8'))) {
+      failures.push('bloco de parâmetros inválido');
+      continue;
+    }
+    return { scadText };
+  }
+  throw new Error('Não foi possível ler os parâmetros do modelo no MakerWorld [' + failures.join(', ') + '].');
+}
+
+/**
+ * Renderiza um modelo de código fechado no servidor do MakerWorld — o mesmo
+ * caminho da tela "Personalizar" do site — e devolve o STL gerado.
+ * `scadText` é o bloco de parâmetros; `overridesText`, as escolhas do usuário
+ * no formato `nome = valor;` (convertidas em linhas -D, como o Customizer).
+ */
+const MW_RENDER_CONFIG = '--backend=manifold\n--enable=fast-csg\n--enable=textmetrics\n--enable=roof\n--colorscheme=AllWhite';
+
+async function renderMakerworldScad({ designId, unikey, token, region, scadText, overridesText, onProgress }) {
+  if (!token) {
+    const err = new Error('Modelos de código fechado do MakerWorld são renderizados no servidor deles, com a sua conta. ' +
+      'Entre em Configurações → Banco local (SQLite) → "Entrar com conta Bambu Lab".');
+    err.auth = true;
+    throw err;
+  }
+  const uniqueKey = String(unikey || '').trim();
+  if (!/^\d+$/.test(String(designId || '')) || !uniqueKey) {
+    throw new Error('Faltam o id do design ou o unikey para renderizar no MakerWorld.');
+  }
+  // Overrides "nome = valor;" viram as linhas -D que o servidor do MakerWorld espera
+  const defineArgs = parseOverrideLines(String(overridesText || ''));
+  const defineLines = [];
+  for (let i = 0; i + 1 < defineArgs.length; i += 2) defineLines.push(defineArgs[i] + defineArgs[i + 1]);
+  const paramsText = MW_RENDER_CONFIG + '\n' + defineLines.join('\n');
+  const body = JSON.stringify({
+    code: Buffer.from(String(scadText || '')).toString('base64'),
+    params: Buffer.from(paramsText).toString('base64'),
+    type: 'stl',
+    color: '#ffffff',
+    designId: Number(designId),
+    isSplit: false,
+    isSingle: false,
+    plateModules: null,
+    isClosedSource: true,
+    uniqueKey
+  });
+
+  let job = null;
+  const failures = [];
+  for (const host of apiHosts(region)) {
+    let res;
+    try {
+      res = await fetch(host + '/v1/creation-executor-service/scad/modelv2', {
+        method: 'POST',
+        headers: { ...browserLikeHeaders(token), 'Content-Type': 'application/json' },
+        body
+      });
+    } catch (_) {
+      failures.push(new URL(host).host + ' erro de rede');
+      continue;
+    }
+    if (!res.ok) {
+      failures.push('HTTP ' + res.status + await httpErrorDetail(res));
+      continue;
+    }
+    try { job = await res.json(); } catch (_) { failures.push('resposta inválida'); continue; }
+    break;
+  }
+  if (!job) {
+    throw new Error('Não foi possível iniciar a renderização no MakerWorld [' + failures.join(', ') + '].');
+  }
+
+  // A resposta já pode vir pronta (status success + url) ou com um id para consultar
+  let result = (job.status === 'success' && (job.stlUrl || job.objUrl)) ? job : null;
+  let polls = 0;
+  while (!result && polls < 40) {
+    polls++;
+    if (typeof onProgress === 'function') onProgress(polls);
+    await new Promise(r => setTimeout(r, 2000));
+    let poll = null;
+    for (const host of apiHosts(region)) {
+      try {
+        const res = await fetch(host + '/v1/creation-executor-service/scad/modelv2?id=' + encodeURIComponent(job.id), {
+          headers: browserLikeHeaders(token)
+        });
+        if (res.ok) { poll = await res.json(); break; }
+      } catch (_) {}
+    }
+    if (!poll) continue;
+    if (poll.status === 'failed') {
+      throw new Error('O servidor do MakerWorld falhou ao renderizar este modelo' + (poll.errMsg ? ': ' + poll.errMsg : '.'));
+    }
+    if (poll.status === 'success' && (poll.stlUrl || poll.objUrl)) result = poll;
+  }
+  if (!result) throw new Error('O servidor do MakerWorld demorou demais para renderizar este modelo. Tente de novo.');
+
+  const fileUrl = result.stlUrl || result.objUrl;
+  const dl = await fetch(fileUrl);
+  if (!dl.ok) throw new Error('Falha ao baixar o modelo renderizado (HTTP ' + dl.status + ').');
+  const buffer = Buffer.from(await dl.arrayBuffer());
+  if (!buffer.length) throw new Error('O MakerWorld devolveu um arquivo vazio para esta renderização.');
+  return {
+    buffer,
+    log: 'Renderizado no servidor do MakerWorld (modelo de código fechado: o .scad local traz só os parâmetros; a geometria nunca é publicada).'
+  };
+}
+
+/**
+ * Baixa o arquivo .scad de um design do MakerWorld, incluindo modelos "protegidos"
+ * (Parametric Model Maker de código fechado) e, quando o design é um pacote ZIP,
  * os arquivos auxiliares do ZIP (fontes/SVG/STL).
  */
 async function downloadMakerworldScad({ modelId, designId, file, token, region }) {
@@ -240,6 +416,26 @@ async function downloadMakerworldScad({ modelId, designId, file, token, region }
     fail('resposta sem código .scad', false);
   }
 
+  // Modelos de código fechado (protected) do Parametric Model Maker não têm arquivo
+  // para baixar por nenhuma rota /model — nem o site entrega: a tela "Personalizar"
+  // trabalha com o bloco de PARÂMETROS e renderiza a geometria no servidor. É isso
+  // que o /scad/parse devolve, e é o que salvamos (com um marcador para o app saber
+  // que a renderização deste arquivo é remota).
+  const uniqueKey = String((file && file.unikey) || '').trim();
+  if (uniqueKey) {
+    try {
+      const parsed = await parseMakerworldScad({ designId: numericId, unikey: uniqueKey, token, region });
+      return {
+        scadText: closedSourceMarker(numericId, uniqueKey) + parsed.scadText,
+        fileName: (file && file.name) || 'model.scad',
+        companionFiles: [],
+        closedSource: true
+      };
+    } catch (err) {
+      failures.push('parâmetros: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
   // Só culpamos o token quando TODAS as tentativas voltaram 401/403; um 403
   // isolado em uma variante (ex.: preview) não significa conta sem acesso.
   const sawAuthError = authFailures > 0 && otherFailures === 0;
@@ -258,5 +454,10 @@ module.exports = {
   findScadFiles,
   buildScadEndpoints,
   looksLikeScad,
+  closedSourceMarker,
+  parseClosedSourceMarker,
+  stripClosedSourceMarker,
+  parseMakerworldScad,
+  renderMakerworldScad,
   downloadMakerworldScad
 };

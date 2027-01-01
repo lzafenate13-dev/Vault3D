@@ -4726,7 +4726,7 @@ async function startScadFromMakerWorld() {
     }
     setScadEntryStatus('', '');
     closeImportUrlModal();
-    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName, sourceUrl: res.sourceUrl });
+    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName, sourceUrl: res.sourceUrl, closedSource: res.closedSource === true });
   } catch (err) {
     setScadEntryStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
   } finally {
@@ -4789,7 +4789,7 @@ async function linkLocalScadToModel() {
     await refreshLibrary();
     await applyImportedUrlLinks(res.imported);
     const session = res.scadSession || {};
-    openScadCustomizerSession({ scadPath: session.scadPath, fileName: session.fileName, sourceUrl: res.sourceUrl });
+    openScadCustomizerSession({ scadPath: session.scadPath, fileName: session.fileName, sourceUrl: res.sourceUrl, closedSource: session.closedSource === true });
   } catch (err) {
     setScadEntryStatus('Erro: ' + (err && err.message ? err.message : String(err)), 'error');
   } finally {
@@ -5177,7 +5177,7 @@ async function openModelInScadCustomizer(model, buttonEl) {
     // O 3MF/STL gerado já nasce na pasta conectada deste modelo
     const folder = (state.folders || []).find(f => isSameFolderName(f.name, model.folderName));
     closeViewerModal();
-    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName, folderId: folder ? folder.id : '' });
+    openScadCustomizerSession({ scadPath: res.scadPath, fileName: res.fileName, folderId: folder ? folder.id : '', sourceUrl: model.customLink || '' });
   } catch (err) {
     showToast('Erro ao abrir o .scad: ' + (err && err.message ? err.message : String(err)), 'error');
   } finally {

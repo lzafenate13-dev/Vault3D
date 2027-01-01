@@ -17,6 +17,16 @@ function checkIfAscii(buffer) {
     return false; // É comprovadamente binário
   }
 
+  // STL ASCII com cabeçalho de 80 bytes não textual (ex.: o render do servidor do
+  // MakerWorld, "MW 1.0 ...", que tem padding de bytes nulos): as marcas de ASCII
+  // aparecem logo depois do cabeçalho. A checagem de bytes imprimíveis sozinha
+  // classificaria esses arquivos como binários.
+  try {
+    const head = new TextDecoder('utf-8', { fatal: false })
+      .decode(new Uint8Array(buffer, 0, Math.min(4096, buffer.byteLength)));
+    if (/\b(facet\s+normal|endsolid)\b/i.test(head)) return true;
+  } catch (_) {}
+
   // Se não coincidir exatamente, verificar se os primeiros 512 bytes contêm caracteres ASCII imprimíveis
   const bytes = new Uint8Array(buffer, 0, Math.min(512, buffer.byteLength));
   let isText = true;

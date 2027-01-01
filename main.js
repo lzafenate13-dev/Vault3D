@@ -9,7 +9,7 @@ const guards = require('./file-guards');
 const { isTestModeEnabled, TEST_MODE_ARG } = require('./test-mode');
 const vaultDb = require('./db');
 const { extractDownloadUrl } = require('./makerworld-api');
-const { findScadFiles, downloadMakerworldScad } = require('./makerworld-scad');
+const { findScadFiles, downloadMakerworldScad, closedSourceMarker, parseClosedSourceMarker, stripClosedSourceMarker, renderMakerworldScad } = require('./makerworld-scad');
 const { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender, openInOpenSCAD } = require('./openscad-runner');
 
 app.name = 'Vault3D';
@@ -884,7 +884,7 @@ ipcMain.handle('openscad-download-scad', async (e, payload) => {
   const region = vaultDb.getSetting('makerworld_region') || '';
   const result = await downloadMakerworldScad({ modelId, designId, file, token, region });
   const session = writeScadSession(result.scadText, result.fileName, result.companionFiles, 'mw-' + (designId || modelId));
-  return { ok: true, ...session, sourceUrl: url };
+  return { ok: true, ...session, sourceUrl: url, closedSource: result.closedSource === true };
 });
 
 ipcMain.handle('openscad-import-local', async (e, payload) => {
@@ -969,6 +969,21 @@ ipcMain.handle('openscad-link-local', async (e, payload) => {
     } catch (_) {}
     const companions = collectLocalScadCompanions(scadPath);
     const scadSession = writeScadSession(text.replace(/^\uFEFF/, ''), finalName, companions, 'link-' + Date.now());
+    // .scad baixado do site de um modelo de código fechado vem sem marcador: resolve
+    // designId/unikey pelo link e grava o marcador na sessão e no arquivo da biblioteca
+    let closedSource = !!parseClosedSourceMarker(text);
+    if (!closedSource && url) {
+      const resolved = await resolveClosedSourceFromLink(url, finalName);
+      if (resolved) {
+        closedSource = true;
+        try {
+          const marked = closedSourceMarker(resolved.designId, resolved.unikey) + text.replace(/^\uFEFF/, '');
+          await fs.promises.writeFile(scadSession.scadPath, marked, 'utf8');
+          await fs.promises.writeFile(destPath, marked, 'utf8');
+        } catch (_) {}
+      }
+    }
+    const sessionOut = { ...scadSession, closedSource };
     vaultDb.addImportHistory({
       source: 'scad-link', url, modelName: finalName, folderPath: destPath, status: 'ok',
       message: preview ? 'Prévia vinculada ao .scad' : 'Arquivo .scad vinculado (sem prévia)'
@@ -980,9 +995,9 @@ ipcMain.handle('openscad-link-local', async (e, payload) => {
         thumbnailPath: preview ? preview.thumbPath : null,
         thumbnailDataUrl: preview ? preview.dataUrl : null,
         customLink: url, metaKey: metaKey, relPath: relPath, lastModified: lastModified,
-        scadSession: scadSession
+        scadSession: sessionOut
       }],
-      scadSession: scadSession,
+      scadSession: sessionOut,
       sourceUrl: url
     };
   } catch (err) {
@@ -1019,6 +1034,30 @@ ipcMain.handle('read-model-thumbnail', async (e, payload) => {
   }
 });
 
+/**
+ * Resolve designId/unikey de um modelo de código fechado a partir do link do
+ * MakerWorld (para arquivos baixados do site, que vêm sem o marcador do Vault3D).
+ * Grava o marcador na cópia de sessão para as próximas renderizações serem diretas.
+ */
+async function resolveClosedSourceFromLink(sourceUrl, fileName) {
+  const url = String(sourceUrl || '');
+  if (!/makerworld\.com/i.test(url)) return null;
+  let numericId = '';
+  try { numericId = extractMakerWorldModelId(url); } catch (_) {}
+  if (!/^\d+$/.test(String(numericId || ''))) return null;
+  let design;
+  try {
+    const data = await fetchJson('https://api.bambulab.com/v1/design-service/design/' + numericId, { 'User-Agent': 'Vault3D' });
+    design = data.data || data;
+  } catch (_) { return null; }
+  const scadFiles = findScadFiles(design);
+  if (!scadFiles.length) return null;
+  const wanted = String(fileName || '').toLowerCase();
+  const entry = scadFiles.find(f => String(f.name).toLowerCase() === wanted) || scadFiles[0];
+  if (!entry || !entry.unikey || entry.protected !== true) return null;
+  return { designId: numericId, unikey: entry.unikey };
+}
+
 ipcMain.handle('openscad-render', async (e, payload) => {
   await dbReady;
   const p = payload || {};
@@ -1026,8 +1065,39 @@ ipcMain.handle('openscad-render', async (e, payload) => {
   if (!guards.isScadFilePath(p.scadPath) || !guards.isPathInside(openScadDir('sessions'), p.scadPath)) return { ok: false, error: 'Caminho de arquivo .scad inválido.' };
   const renderId = sanitizeFileName(p.renderId || ('r-' + Date.now() + '-' + Math.random().toString(36).slice(2))).replace(/[^A-Za-z0-9_-]/g, '');
   const ext = String(p.format || '3mf').toLowerCase() === 'stl' ? 'stl' : '3mf';
+
+  // Modelos de código fechado do MakerWorld: o .scad só traz parâmetros (nem o site
+  // entrega a geometria). A renderização acontece no servidor do MakerWorld, igual
+  // à tela "Personalizar" do site, e o resultado é sempre STL.
+  let scadText = '';
+  try { scadText = await fs.promises.readFile(p.scadPath, 'utf8'); } catch (_) {}
+  let closed = scadText ? parseClosedSourceMarker(scadText) : null;
+  if (!closed && p.sourceUrl) {
+    closed = await resolveClosedSourceFromLink(p.sourceUrl, p.fileName);
+    if (closed) {
+      try { await fs.promises.writeFile(p.scadPath, closedSourceMarker(closed.designId, closed.unikey) + scadText, 'utf8'); } catch (_) {}
+    }
+  }
+  if (closed) {
+    const stlPath = path.join(app.getPath('userData'), 'openscad', 'renders', `${renderId}.stl`);
+    try {
+      const remote = await renderMakerworldScad({
+        designId: closed.designId,
+        unikey: closed.unikey,
+        token: String(vaultDb.getSetting('makerworld_token') || '').trim(),
+        region: vaultDb.getSetting('makerworld_region') || '',
+        scadText: stripClosedSourceMarker(scadText),
+        overridesText: p.overridesText
+      });
+      await fs.promises.writeFile(stlPath, remote.buffer);
+      return { ok: true, outputPath: stlPath, size: remote.buffer.length, log: remote.log, renderId, remote: true, format: 'stl' };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    }
+  }
+
   const outputPath = path.join(app.getPath('userData'), 'openscad', 'renders', `${renderId}.${ext}`);
-  const result = await runOpenSCAD({
+  let result = await runOpenSCAD({
     scadPath: p.scadPath,
     overridesText: p.overridesText,
     outputPath,
@@ -1036,6 +1106,27 @@ ipcMain.handle('openscad-render', async (e, payload) => {
     renderId,
     exePath: resolveOpenScadExe()
   });
+  // Render local sem geometria (bloco só de parâmetros) + link do MakerWorld:
+  // provavelmente é um modelo de código fechado baixado do site — tenta no servidor.
+  if (!result.ok && p.sourceUrl && /top level object is empty|não gerou geometria/i.test(String(result.error || ''))) {
+    const resolved = await resolveClosedSourceFromLink(p.sourceUrl, p.fileName);
+    if (resolved) {
+      try {
+        await fs.promises.writeFile(p.scadPath, closedSourceMarker(resolved.designId, resolved.unikey) + scadText, 'utf8');
+        const remote = await renderMakerworldScad({
+          designId: resolved.designId,
+          unikey: resolved.unikey,
+          token: String(vaultDb.getSetting('makerworld_token') || '').trim(),
+          region: vaultDb.getSetting('makerworld_region') || '',
+          scadText,
+          overridesText: p.overridesText
+        });
+        const stlPath = path.join(app.getPath('userData'), 'openscad', 'renders', `${renderId}.stl`);
+        await fs.promises.writeFile(stlPath, remote.buffer);
+        return { ok: true, outputPath: stlPath, size: remote.buffer.length, log: remote.log, renderId, remote: true, format: 'stl' };
+      } catch (_) { /* mantém o erro local */ }
+    }
+  }
   if (!result.ok) return result;
   return { ok: true, outputPath, size: result.size, log: result.log, exe: result.exe, renderId };
 });

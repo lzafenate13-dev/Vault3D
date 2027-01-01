@@ -27,6 +27,26 @@ function asciiSTL(tris) {
   return toArrayBuffer(Buffer.from(`solid cubo\n${body}\nendsolid cubo\n`, 'utf8'));
 }
 
+// STL ASCII com cabeçalho de 80 bytes não textual e padding nulo — o formato que o
+// servidor do MakerWorld devolve ao renderizar modelos de código fechado ("MW 1.0 ...").
+function mwHeaderAsciiSTL(tris) {
+  const body = tris.map(t => `facet normal 0 0 0\n outer loop\n${t.map(p => `  vertex ${p.join(' ')}`).join('\n')}\n endloop\nendfacet`).join('\n');
+  const header = Buffer.alloc(80);
+  header.write('MW 1.0 3473703 US&ML US OSCAD 17988155429746320846645689 -4.03 0', 0, 'latin1');
+  return toArrayBuffer(Buffer.concat([header, Buffer.from(`\n${body}\nendsolid OpenSCAD_Model\n`, 'utf8')]));
+}
+
+test('STL do servidor do MakerWorld: cabeçalho de 80 bytes com nulos e corpo ASCII', () => {
+  // O render remoto devolve "MW 1.0 ..." + padding nulo nos 80 bytes de cabeçalho.
+  // Os bytes nulos não podem fazer o parser escolher o modo binário (lia lixo:
+  // triângulos a mais e dimensões na casa de 1e+34).
+  const g = parseSTL(mwHeaderAsciiSTL(cubeTriangles(20)));
+  assert.equal(g.triangleCount, 12);
+  assert.equal(g.bounds.size.x.toFixed(0), '20');
+  assert.equal(g.bounds.size.y.toFixed(0), '20');
+  assert.equal(g.bounds.size.z.toFixed(0), '20');
+});
+
 test('STL binário: medidas, volume e triângulos de um cubo de 20 mm', () => {
   const r = parseSTL(binarySTL(cubeTriangles()));
   assert.equal(r.triangleCount, 12);
