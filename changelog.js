@@ -6,6 +6,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.18',
+    date: '2027-01-01',
+    title: 'Atualização',
+    items: [
+      { icon: 'star', title: 'Atualização', text: 'Atualização para a versão 1.7.18.' }
+    ]
+  },
+  {
     version: '1.7.17',
     date: '2026-12-31',
     title: 'Correção: Importação arquivo scad',
