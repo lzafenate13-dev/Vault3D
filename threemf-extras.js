@@ -17,12 +17,20 @@ function findFile(zip, path) {
   return zip.file(new RegExp(`^${escaped}$`, 'i'))[0] || null;
 }
 
-function decodeEntities(text) {
+function codePointToString(value) {
+  try {
+    return String.fromCodePoint(value);
+  } catch (_) {
+    return ''; // valor fora do intervalo Unicode (ex.: &#99999999999;): ignora em vez de derrubar a leitura
+  }
+}
+
+export function decodeEntities(text) {
   if (!text) return '';
   return text
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(parseInt(n, 10)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_, n) => codePointToString(parseInt(n, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => codePointToString(parseInt(n, 16)))
     .replace(/&amp;/g, '&');
 }
 

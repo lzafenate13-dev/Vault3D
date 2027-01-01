@@ -3,7 +3,25 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { flattenModelFiles, findScadFiles, buildScadEndpoints, looksLikeScad } = require('../makerworld-scad.js');
+const { flattenModelFiles, findScadFiles, buildScadEndpoints, looksLikeScad, downloadMakerworldScad } = require('../makerworld-scad.js');
+
+/** Simula a API do MakerWorld: cada chamada consome a próxima resposta da lista. */
+function withMockedFetch(responses, run) {
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    const next = responses[Math.min(calls.length - 1, responses.length - 1)];
+    return typeof next === 'function' ? next() : next;
+  };
+  return run(calls).finally(() => { globalThis.fetch = realFetch; });
+}
+
+const SCAD_TEXT_RESPONSE = {
+  ok: true, status: 200,
+  headers: { get: () => 'text/plain' },
+  arrayBuffer: async () => new TextEncoder().encode('largura = 80;\nmodule caixa() { cube([largura, 1, 1]); }\n').buffer
+};
 
 test('achata pastas e encontra arquivos .scad aninhados', () => {
   const design = {
@@ -41,6 +59,60 @@ test('monta endpoints de download espelhando o customizer, com região', () => {
   assert.equal(cn.length, 4);
   assert.ok(cn[0].startsWith('https://api.bambulab.cn/'));
   assert.match(cn[0], /modelFileName=a\.scad&modelType=scad&type=download/);
+});
+
+test('download do .scad usa o id numérico do design, nunca o modelId alfanumérico', async () => {
+  // Caso real: makerworld.com/pt/models/3473703-... tem modelId "USd81f3bd7975b62".
+  // Com o alfanumérico a API responde HTTP 400 (strconv.ParseInt) em todas as tentativas.
+  const file = { name: 'parametric-name-keychain.scad', unikey: '6091d32a-2dff-4b97-b5fa-c67ed13d7069' };
+  await withMockedFetch([SCAD_TEXT_RESPONSE], async (calls) => {
+    const res = await downloadMakerworldScad({ modelId: 'USd81f3bd7975b62', designId: '3473703', file, token: 't', region: '' });
+    assert.equal(res.fileName, 'parametric-name-keychain.scad');
+    assert.match(res.scadText, /module caixa/);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/design\/3473703\/model\?/);
+    assert.doesNotMatch(calls[0], /USd81f3bd7975b62/);
+  });
+
+  // Sem id numérico: erro claro e nenhuma chamada à API
+  await withMockedFetch([SCAD_TEXT_RESPONSE], async (calls) => {
+    await assert.rejects(
+      () => downloadMakerworldScad({ modelId: 'USd81f3bd7975b62', file, token: 't', region: '' }),
+      /id numérico do design/
+    );
+    assert.equal(calls.length, 0);
+  });
+
+  // Id numérico passado como modelId também é aceito
+  await withMockedFetch([SCAD_TEXT_RESPONSE], async (calls) => {
+    await downloadMakerworldScad({ modelId: '3473703', file, token: 't', region: '' });
+    assert.match(calls[0], /\/design\/3473703\/model\?/);
+  });
+});
+
+test('só culpa o token quando TODAS as tentativas voltam 401/403', async () => {
+  const file = { name: 'x.scad', unikey: 'k' };
+  // Todas 401: é a conta/token
+  await withMockedFetch([{ ok: false, status: 401 }], async () => {
+    await assert.rejects(
+      () => downloadMakerworldScad({ designId: '1', file, token: 't', region: '' }),
+      (err) => err.auth === true && /Token MakerWorld\/Bambu inválido/.test(err.message)
+    );
+  });
+  // Um 403 isolado no meio de outras falhas: não é a conta
+  await withMockedFetch([
+    { ok: false, status: 403 },
+    { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({}) },
+    { ok: false, status: 404 }
+  ], async () => {
+    await assert.rejects(
+      () => downloadMakerworldScad({ designId: '1', file, token: 't', region: '' }),
+      (err) => err.auth === false
+        && /Não foi possível baixar o \.scad/.test(err.message)
+        && /HTTP 403/.test(err.message)
+        && /resposta sem link de download/.test(err.message)
+    );
+  });
 });
 
 test('reconhece texto .scad e rejeita zip/HTML', () => {

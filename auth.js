@@ -351,6 +351,22 @@ async function handleVerifyOtp() {
  * @param {string} rawUrlOrToken 
  * @returns {Promise<boolean>}
  */
+/**
+ * Aceita a sessão vinda de um link. Um site qualquer pode abrir vault3d:// com tokens
+ * de outra conta (login forçado): a sessão só vale se o e-mail dela for o que o
+ * usuário digitou aqui. Caso contrário a sessão é encerrada e o link é recusado.
+ */
+async function acceptSessionFromLink(session) {
+  const expected = String(lastSentEmail || (emailInput ? emailInput.value.trim() : '')).toLowerCase();
+  const received = String((session && session.user && session.user.email) || '').toLowerCase();
+  if (expected && received && received !== expected) {
+    try { await signOut(); } catch (_) {}
+    throw new Error('Este link de acesso pertence a outra conta (' + received + '). Peça um novo código para ' + expected + '.');
+  }
+  updateAuthUI(session);
+  return true;
+}
+
 export async function handleExternalAuthUrl(rawUrlOrToken) {
   if (!rawUrlOrToken || typeof rawUrlOrToken !== 'string') return false;
 
@@ -405,8 +421,7 @@ export async function handleExternalAuthUrl(rawUrlOrToken) {
       const { data, error } = await setSessionTokens(accessToken, refreshToken);
       if (error) throw error;
       if (data?.session) {
-        updateAuthUI(data.session);
-        return true;
+        return await acceptSessionFromLink(data.session);
       }
     }
 
@@ -416,8 +431,7 @@ export async function handleExternalAuthUrl(rawUrlOrToken) {
       const { data, error } = await exchangeCodeForSession(code);
       if (error) throw error;
       if (data?.session) {
-        updateAuthUI(data.session);
-        return true;
+        return await acceptSessionFromLink(data.session);
       }
     }
 
@@ -428,8 +442,7 @@ export async function handleExternalAuthUrl(rawUrlOrToken) {
       const { data, error } = await verifyTokenHash(tokenHash, type);
       if (error) throw error;
       if (data?.session) {
-        updateAuthUI(data.session);
-        return true;
+        return await acceptSessionFromLink(data.session);
       }
     }
 
@@ -441,8 +454,7 @@ export async function handleExternalAuthUrl(rawUrlOrToken) {
       try {
         const { data, error } = await verifyTokenHash(token, typeParam);
         if (!error && data?.session) {
-          updateAuthUI(data.session);
-          return true;
+          return await acceptSessionFromLink(data.session);
         }
       } catch (e1) {
         console.warn('verifyTokenHash falhou, tentando alternativa:', e1);
@@ -453,8 +465,7 @@ export async function handleExternalAuthUrl(rawUrlOrToken) {
         try {
           const { data, error } = await verifyEmailOtp(emailToVerify, token);
           if (!error && data?.session) {
-            updateAuthUI(data.session);
-            return true;
+            return await acceptSessionFromLink(data.session);
           }
         } catch (e2) {
           console.warn('verifyEmailOtp falhou:', e2);

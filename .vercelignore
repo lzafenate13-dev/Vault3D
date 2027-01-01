@@ -25,6 +25,17 @@
 /threemf-extras.js
 /thumbnail-generator.js
 /ui-shell.js
+/app-scad-customizer.js
+/custom-links.js
+/db.js
+/makerworld-api.js
+/makerworld-scad.js
+/openscad-parser.js
+/openscad-runner.js
+/threemf-colors.js
+/threemf-paint.js
+/threemf-resource-colors.js
+/bun.lock
 /usage-tracker.js
 /whats-new.css
 /whats-new.js

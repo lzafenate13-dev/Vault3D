@@ -30,6 +30,28 @@ let dbReady = vaultDb.initDb(app.getPath('userData')).then((info) => {
   return { ok:false, reason: String(err) };
 });
 
+// As escritas no SQLite são agrupadas com 250 ms de espera: grava o que ficou pendente antes de sair
+app.on('before-quit', () => { try { vaultDb.closeDb(); } catch (_) {} });
+
+/** Remove sessões antigas do OpenSCAD e prévias já renderizadas (nada disso é usado depois de um dia) */
+function cleanupOpenScadTemp() {
+  try {
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    for (const sub of ['sessions', 'renders']) {
+      // openScadDir só é declarado mais abaixo; aqui o caminho é montado direto
+      const dir = path.join(app.getPath('userData'), 'openscad', sub);
+      if (!fs.existsSync(dir)) continue;
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        try {
+          if (fs.statSync(full).mtimeMs < cutoff) fs.rmSync(full, { recursive: true, force: true });
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+cleanupOpenScadTemp();
+
 const PROTOCOL_PREFIX = 'vault3d';
 
 // Registrar como handler padrão do protocolo vault3d:// (deep link). No modo de teste não mexe no Windows.
@@ -103,6 +125,14 @@ function createWindow() {
 
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
     console.error(`[Load Error ${errorCode}]: ${errorDescription} (${validatedURL})`);
+  });
+
+  // Banco corrompido recriado nesta execução: a janela avisa (os dados antigos ficaram numa cópia)
+  mainWindow.webContents.on('did-finish-load', async () => {
+    const info = await dbReady;
+    if (mainWindow && !mainWindow.isDestroyed() && info && info.recovered) {
+      mainWindow.webContents.send('db-recovered', { backupPath: info.corruptBackupPath || '' });
+    }
   });
 
   // Carregar a aplicação local
@@ -352,6 +382,7 @@ async function makerworldGetOptions(url) {
       id: 'scad:' + idx,
       instanceId: '',
       parentId: alphanumericModelId,
+      designId: modelId,
       name: prefixed,
       typeName: 'scad',
       previewUrl: String(sf.thumbnailUrl || scadPreviewUrl || ''),
@@ -363,6 +394,8 @@ async function makerworldGetOptions(url) {
   });
   return {
     source: 'makerworld',
+    // designId (numérico) é o que a rota de download do .scad aceita; modelId (alfanumérico) serve para o 3MF
+    designId: modelId,
     modelId: alphanumericModelId,
     title,
     scadFiles,
@@ -491,6 +524,9 @@ async function printablesDownloadUrl(modelId, fileId) {
 async function importModelFromUrl(payload) {
   const url = String(payload.url || '').trim();
   const targetFolderId = payload.folderId;
+  // Id numérico do design MakerWorld (vazio para Printables): necessário para baixar o .scad
+  let numericDesignId = '';
+  try { numericDesignId = extractMakerWorldModelId(url); } catch (_) {}
   const selected = Array.isArray(payload.files) ? payload.files : [];
   if (!url) return { ok: false, message: 'URL vazia.' };
   if (!selected.length) return { ok: false, message: 'Nenhum arquivo selecionado.' };
@@ -503,6 +539,9 @@ async function importModelFromUrl(payload) {
   try { isBaseDir = !!baseDir && fs.statSync(baseDir).isDirectory(); } catch (_) { isBaseDir = false; }
   if (!isBaseDir) {
     return { ok: false, message: 'Pasta de destino não encontrada no disco. Reconecte a pasta na biblioteca e tente novamente.' };
+  }
+  if (!isConnectedFolderDir(baseDir, targetFolderId)) {
+    return { ok: false, message: 'A pasta de destino precisa estar conectada ao Vault3D.' };
   }
   if (folderRec && folderRec.diskPath !== baseDir) {
     vaultDb.upsertFolder({ ...folderRec, diskPath: baseDir });
@@ -530,6 +569,7 @@ async function importModelFromUrl(payload) {
         const region = vaultDb.getSetting('makerworld_region') || '';
         const result = await downloadMakerworldScad({
           modelId: file.parentId || payload.modelId,
+          designId: file.designId || numericDesignId,
           file: file,
           token,
           region
@@ -706,7 +746,15 @@ async function getImportOptions(url) {
 ipcMain.handle('db-get-info', async () => { await dbReady; return vaultDb.getInfo(); });
 ipcMain.handle('db-export-snapshot', async () => { await dbReady; return vaultDb.exportSnapshot(); });
 ipcMain.handle('db-get-settings', async () => { await dbReady; return vaultDb.getPublicSettings(); });
-ipcMain.handle('db-set-setting', async (e, key, value) => { await dbReady; vaultDb.setSetting(String(key||''), value == null ? '' : String(value)); return true; });
+// Única configuração que a janela pode gravar; região da conta e caminho do OpenSCAD ficam no processo principal
+const RENDERER_SETTINGS = new Set(['makerworld_token']);
+ipcMain.handle('db-set-setting', async (e, key, value) => {
+  await dbReady;
+  const name = String(key || '');
+  if (!RENDERER_SETTINGS.has(name)) return false;
+  vaultDb.setSetting(name, value == null ? '' : String(value));
+  return true;
+});
 ipcMain.handle('db-list-folders', async () => { await dbReady; return vaultDb.listFolders(); });
 ipcMain.handle('db-upsert-folder', async (e, folder) => { await dbReady; vaultDb.upsertFolder(folder || {}); return true; });
 ipcMain.handle('db-delete-folder', async (e, id) => { await dbReady; vaultDb.deleteFolder(String(id||'')); return true; });
@@ -797,7 +845,10 @@ function resolveOpenScadExe() {
 }
 
 ipcMain.handle('openscad-read-scad', async (e, scadPath) => {
-  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: arquivo .scad exigido.' };
+  // Modelos .scad de Pastas conectadas ou as cópias de sessão em userData
+  if (!guards.isScadFilePath(scadPath) || !(isInsideConnectedFolder(scadPath) || guards.isPathInside(app.getPath('userData'), scadPath))) {
+    return { ok: false, error: NOT_IN_LIBRARY };
+  }
   try {
     const text = fs.readFileSync(scadPath, 'utf8');
     return { ok: true, text };
@@ -818,6 +869,13 @@ ipcMain.handle('openscad-download-scad', async (e, payload) => {
   const url = String(p.url || '').trim();
   let modelId = String(p.modelId || '').trim();
   let file = p.file || {};
+  // Id numérico do design: obrigatório para a rota de download do .scad
+  let designId = String(p.designId || '').trim();
+  if (!/^\d+$/.test(designId)) {
+    designId = '';
+    try { designId = extractMakerWorldModelId(url); } catch (_) {}
+  }
+  if (!modelId && designId) modelId = designId;
   if (!modelId && url) {
     try { modelId = extractMakerWorldModelId(url); } catch (_) {}
   }
@@ -825,8 +883,8 @@ ipcMain.handle('openscad-download-scad', async (e, payload) => {
   if (!file.name) file = (p.scadFiles && p.scadFiles[0]) || file;
   const token = String(p.token || (vaultDb.getSetting('makerworld_token') || '')).trim();
   const region = vaultDb.getSetting('makerworld_region') || '';
-  const result = await downloadMakerworldScad({ modelId, file, token, region });
-  const session = writeScadSession(result.scadText, result.fileName, result.companionFiles, 'mw-' + modelId);
+  const result = await downloadMakerworldScad({ modelId, designId, file, token, region });
+  const session = writeScadSession(result.scadText, result.fileName, result.companionFiles, 'mw-' + (designId || modelId));
   return { ok: true, ...session, sourceUrl: url };
 });
 
@@ -843,7 +901,8 @@ ipcMain.handle('openscad-import-local', async (e, payload) => {
     if (picked.canceled || !picked.filePaths || !picked.filePaths.length) return { canceled: true };
     scadPath = picked.filePaths[0];
   }
-  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: selecione um arquivo .scad.' };
+  // Caminho explícito (card da biblioteca) só vale para Modelo em Pasta conectada; o diálogo é a escolha do usuário
+  if (!guards.isScadFilePath(scadPath) || (explicit && !testMode && !isInsideConnectedFolder(scadPath))) return { ok: false, error: NOT_IN_LIBRARY };
   try {
     const scadText = fs.readFileSync(scadPath, 'utf8');
     const companions = collectLocalScadCompanions(scadPath);
@@ -872,11 +931,12 @@ ipcMain.handle('openscad-link-local', async (e, payload) => {
     if (picked.canceled || !picked.filePaths || !picked.filePaths.length) return { canceled: true };
     scadPath = picked.filePaths[0];
   }
-  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Caminho inválido: selecione um arquivo .scad.' };
+  if (!guards.isScadFilePath(scadPath) || (p.scadPath && !isInsideConnectedFolder(scadPath))) return { ok: false, error: NOT_IN_LIBRARY };
 
   let baseDir = String(p.diskPath || '').trim();
   const folderRec = vaultDb.listFolders().find(f => f.id === p.folderId);
   if (!baseDir && folderRec && folderRec.diskPath) baseDir = folderRec.diskPath;
+  if (!isConnectedFolderDir(baseDir, p.folderId)) return { ok: false, error: 'A pasta de destino precisa estar conectada ao Vault3D.' };
   try {
     if (!baseDir || !fs.statSync(baseDir).isDirectory()) {
       return { ok: false, error: 'Pasta de destino não encontrada no disco. Reconecte a pasta e tente novamente.' };
@@ -963,7 +1023,8 @@ ipcMain.handle('read-model-thumbnail', async (e, payload) => {
 ipcMain.handle('openscad-render', async (e, payload) => {
   await dbReady;
   const p = payload || {};
-  if (!guards.isScadFilePath(p.scadPath)) return { ok: false, error: 'Caminho de arquivo .scad inválido.' };
+  // Só renderiza as cópias de sessão que o próprio processo principal gravou em userData
+  if (!guards.isScadFilePath(p.scadPath) || !guards.isPathInside(openScadDir('sessions'), p.scadPath)) return { ok: false, error: 'Caminho de arquivo .scad inválido.' };
   const renderId = sanitizeFileName(p.renderId || ('r-' + Date.now() + '-' + Math.random().toString(36).slice(2))).replace(/[^A-Za-z0-9_-]/g, '');
   const ext = String(p.format || '3mf').toLowerCase() === 'stl' ? 'stl' : '3mf';
   const outputPath = path.join(app.getPath('userData'), 'openscad', 'renders', `${renderId}.${ext}`);
@@ -985,7 +1046,7 @@ ipcMain.handle('openscad-abort', async (e, renderId) => { abortRender(String(ren
 ipcMain.handle('openscad-open-editor', async (e, payload) => {
   const exePath = resolveOpenScadExe();
   const scadPath = (payload && payload.scadPath) || '';
-  if (!guards.isScadFilePath(scadPath)) return { ok: false, error: 'Arquivo .scad inválido.' };
+  if (!guards.isScadFilePath(scadPath) || !guards.isPathInside(openScadDir('sessions'), scadPath)) return { ok: false, error: 'Arquivo .scad inválido.' };
   const ok = openInOpenSCAD(scadPath, exePath);
   return { ok, error: ok ? '' : 'OpenSCAD não encontrado para abrir o editor.' };
 });
@@ -994,7 +1055,8 @@ ipcMain.handle('openscad-save-model', async (e, payload) => {
   await dbReady;
   const p = payload || {};
   const renderPath = String(p.renderPath || '');
-  if (!guards.isModelFilePath(renderPath)) return { ok: false, message: 'Arquivo renderizado inválido.' };
+  // Só salva o que o próprio processo principal renderizou em userData/openscad/renders
+  if (!guards.isModelFilePath(renderPath) || !guards.isPathInside(openScadDir('renders'), renderPath)) return { ok: false, message: 'Arquivo renderizado inválido.' };
   const name = String(p.fileName || '').trim();
   if (!guards.isValidModelFileName(name)) return { ok: false, message: 'Nome de arquivo inválido (use .stl ou .3mf).' };
   if (!/\.(stl|3mf)$/i.test(name)) return { ok: false, message: 'O arquivo salvo deve terminar em .stl ou .3mf.' };
@@ -1004,6 +1066,7 @@ ipcMain.handle('openscad-save-model', async (e, payload) => {
   let isBaseDir = false;
   try { isBaseDir = !!baseDir && fs.statSync(baseDir).isDirectory(); } catch (_) { isBaseDir = false; }
   if (!isBaseDir) return { ok: false, message: 'Pasta de destino não encontrada no disco. Reconecte a pasta na biblioteca.' };
+  if (!isConnectedFolderDir(baseDir, p.folderId)) return { ok: false, message: 'A pasta de destino precisa estar conectada ao Vault3D.' };
   if (folderRec && folderRec.diskPath !== baseDir) vaultDb.upsertFolder({ ...folderRec, diskPath: baseDir });
   const sub = String(p.subPath || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
   const destDir = sub ? path.join(baseDir, sub) : baseDir;
@@ -1093,6 +1156,8 @@ ipcMain.handle('restart-and-install-update', () => {
 // 4. Abrir no Windows Explorer
 ipcMain.handle('open-in-explorer', async (event, targetPath) => {
   if (typeof targetPath !== 'string' || !path.isAbsolute(targetPath)) return false;
+  // Só pastas conectadas ou a pasta de dados do app (evita abrir caminhos arbitrários, inclusive de rede)
+  if (!isInsideConnectedFolder(targetPath, true) && !guards.isPathInside(app.getPath('userData'), targetPath, true)) return false;
   try {
     if (fs.existsSync(targetPath)) {
       const stat = fs.statSync(targetPath);
@@ -1248,7 +1313,7 @@ ipcMain.handle('scan-folder-disk', async (event, targetPathOrName) => {
 
 // 5.2. Leitura nativa de arquivo no disco
 ipcMain.handle('read-file', async (event, filePath) => {
-  if (!guards.isModelFilePath(filePath)) {
+  if (!guards.isModelFilePath(filePath) || !isInsideConnectedFolder(filePath)) {
     throw new Error('Apenas arquivos STL, 3MF, SVG e SCAD podem ser lidos');
   }
   if (!fs.existsSync(filePath)) {
@@ -1259,7 +1324,7 @@ ipcMain.handle('read-file', async (event, filePath) => {
 
 // 5.3. Leitura nativa de fatia/chunk de arquivo no disco
 ipcMain.handle('read-file-chunk', async (event, { filePath, start, length } = {}) => {
-  if (!guards.isModelFilePath(filePath) || !guards.isValidChunkRequest(start, length)) {
+  if (!guards.isModelFilePath(filePath) || !isInsideConnectedFolder(filePath) || !guards.isValidChunkRequest(start, length)) {
     throw new Error('Leitura de arquivo inválida');
   }
   if (!fs.existsSync(filePath)) {
@@ -1399,6 +1464,7 @@ ipcMain.handle('rename-file', async (event, { oldPath, newName } = {}) => {
   if (!guards.isModelFilePath(oldPath) || !guards.isValidModelFileName(newName)) {
     return { success: false, message: 'Nome inválido: use só letras, números e a extensão .stl, .3mf ou .svg' };
   }
+  if (!isInsideConnectedFolder(oldPath)) return { success: false, message: NOT_IN_LIBRARY };
   if (!fs.existsSync(oldPath)) {
     return { success: false, message: 'Arquivo original não encontrado no disco' };
   }
@@ -1425,11 +1491,41 @@ ipcMain.handle('rename-file', async (event, { oldPath, newName } = {}) => {
 
 // 7.0 Categorias (subpastas no disco dentro de uma Pasta conectada)
 
+/** Caminhos no disco das Pastas conectadas registradas no SQLite */
+function connectedFolderPaths() {
+  try { return vaultDb.listFolders().map(f => f.diskPath).filter(Boolean); } catch (_) { return []; }
+}
+
+// O app só lê, move, renomeia e apaga Modelos que estão dentro de uma Pasta conectada:
+// a janela nunca recebe um caminho arbitrário do disco como permitido.
+const NOT_IN_LIBRARY = 'Este arquivo não está em uma pasta conectada do Vault3D.';
+function isInsideConnectedFolder(candidate, allowRoot = false) {
+  return guards.isPathInsideAny(connectedFolderPaths(), candidate, allowRoot);
+}
+
+/** Pasta de destino de importação/salvamento: precisa ser a Pasta conectada com este id */
+function isConnectedFolderDir(dir, folderId) {
+  if (typeof dir !== 'string' || !dir) return false;
+  try {
+    const rec = vaultDb.listFolders().find(f => f.id === folderId);
+    if (!rec) return false;
+    // Registro antigo sem caminho no disco: o processo principal grava o caminho informado
+    return !rec.diskPath || guards.isSamePath(rec.diskPath, dir);
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Pasta de trabalho do OpenSCAD dentro de userData (sessões .scad e prévias renderizadas) */
+const openScadDir = (sub) => path.join(app.getPath('userData'), 'openscad', sub);
+
 function resolveCategoryPath(rootPath, relativePath) {
   if (typeof rootPath !== 'string' || !path.isAbsolute(rootPath) || !guards.isValidCategoryRelativePath(relativePath)) {
     return null;
   }
   const root = path.resolve(rootPath);
+  // Categorias só existem dentro de Pastas conectadas
+  if (!guards.isPathInsideAny(connectedFolderPaths(), root, true)) return null;
   const target = path.resolve(root, relativePath);
   // Nunca deixa sair da Pasta conectada
   if (!target.toLowerCase().startsWith(root.toLowerCase() + path.sep)) return null;
@@ -1486,7 +1582,7 @@ ipcMain.handle('remove-category', async (event, { rootPath, relativePath } = {})
 
 // 7.1 Hash SHA-256 do arquivo inteiro (confirma cópias idênticas antes de excluir duplicados)
 ipcMain.handle('hash-file', async (event, filePath) => {
-  if (!guards.isModelFilePath(filePath) || !fs.existsSync(filePath)) return null;
+  if (!guards.isModelFilePath(filePath) || !isInsideConnectedFolder(filePath) || !fs.existsSync(filePath)) return null;
   return new Promise((resolve) => {
     const hash = require('crypto').createHash('sha256');
     fs.createReadStream(filePath)
@@ -1503,6 +1599,10 @@ ipcMain.handle('trash-files', async (event, filePaths) => {
   for (const filePath of list) {
     if (!guards.isModelFilePath(filePath)) {
       results.push({ path: filePath, success: false, message: 'Apenas arquivos STL, 3MF e SVG podem ser excluídos' });
+      continue;
+    }
+    if (!isInsideConnectedFolder(filePath)) {
+      results.push({ path: filePath, success: false, message: NOT_IN_LIBRARY });
       continue;
     }
     if (!fs.existsSync(filePath)) {
@@ -1558,8 +1658,16 @@ ipcMain.handle('move-files', async (event, { items, onConflict } = {}) => {
       result.message = 'Apenas arquivos STL, 3MF e SVG podem ser movidos';
       continue;
     }
+    if (!isInsideConnectedFolder(from)) {
+      result.message = NOT_IN_LIBRARY;
+      continue;
+    }
     if (!toDir || !path.isAbsolute(toDir)) {
       result.message = 'Pasta de destino inválida';
+      continue;
+    }
+    if (!isInsideConnectedFolder(toDir, true)) {
+      result.message = 'A pasta de destino precisa ser uma pasta conectada do Vault3D.';
       continue;
     }
     if (!fs.existsSync(from)) {
@@ -1637,6 +1745,7 @@ ipcMain.handle('create-model-backup', async (event, { filePath, overwrite } = {}
   if (!guards.isModelFilePath(filePath)) {
     return { success: false, message: 'Arquivo de modelo inválido.' };
   }
+  if (!isInsideConnectedFolder(filePath)) return { success: false, message: NOT_IN_LIBRARY };
   const original = path.normalize(filePath);
   if (!fs.existsSync(original)) {
     return { success: false, message: 'Arquivo original não encontrado no disco.' };
@@ -1662,6 +1771,7 @@ ipcMain.handle('restore-model-backup', async (event, { filePath } = {}) => {
   if (!guards.isModelFilePath(filePath)) {
     return { success: false, message: 'Arquivo de modelo inválido.' };
   }
+  if (!isInsideConnectedFolder(filePath)) return { success: false, message: NOT_IN_LIBRARY };
   const original = path.normalize(filePath);
   const backupPath = getModelBackupPath(original);
   if (!fs.existsSync(backupPath)) {

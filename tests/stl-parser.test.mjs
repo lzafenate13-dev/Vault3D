@@ -41,6 +41,34 @@ test('STL ASCII: mesmo cubo dá o mesmo resultado', () => {
   assert.ok(Math.abs(r.volumeCm3 - 8) < 1e-6);
 });
 
+test('STL binário truncado: só as faces que existem no arquivo, sem estourar memória', () => {
+  // Cabeçalho dizendo 2 milhões de faces, mas só 12 presentes
+  const faces = cubeTriangles();
+  const buf = Buffer.alloc(84 + faces.length * 50);
+  buf.writeUInt32LE(2000000, 80);
+  faces.forEach((tri, i) => {
+    const off = 84 + i * 50;
+    for (let v = 0; v < 3; v++) {
+      tri[v].forEach((c, k) => buf.writeFloatLE(c, off + 12 + v * 12 + k * 4));
+    }
+  });
+  const r = parseSTL(toArrayBuffer(buf));
+  assert.equal(r.triangleCount, 12);
+  assert.ok(Math.abs(r.bounds.size.x - 20) < 0.01);
+  // Arquivo cortado pela metade: conta só as faces completas
+  const half = buf.subarray(0, 84 + 5 * 50 + 20);
+  assert.equal(parseSTL(toArrayBuffer(half)).triangleCount, 5);
+});
+
+test('STL ASCII com PALAVRAS-CHAVE em maiúsculas também é lido', () => {
+  const v = [[0,0,0],[20,0,0],[0,20,0]];
+  const text = ['SOLID cube', 'FACET NORMAL 0 0 1', 'OUTER LOOP',
+    ...v.map(p => `VERTEX ${p[0]} ${p[1]} ${p[2]}`), 'ENDLOOP', 'ENDFACET', 'ENDSOLID cube'].join('\n');
+  const r = parseSTL(toArrayBuffer(Buffer.from(text)));
+  assert.equal(r.triangleCount, 1);
+  assert.ok(Math.abs(r.bounds.size.x - 20) < 0.01);
+});
+
 test('Arquivo de exemplo do app (cubo de calibração) é lido', () => {
   const r = parseSTL(toArrayBuffer(readFileSync(new URL('./smoke/fixtures/pasta-exemplo/cubo_calibracao_20mm.stl', import.meta.url))));
   assert.ok(r.triangleCount > 0);

@@ -9,7 +9,10 @@ const require = createRequire(import.meta.url);
 const { findOpenSCAD, getOpenSCADVersion, runOpenSCAD, abortRender } = require('../openscad-runner.js');
 const JSZip = require('jszip');
 
-test('localiza o OpenSCAD instalado e lê a versão', async () => {
+// Estes testes compilam de verdade: pulam quando o OpenSCAD não está instalado (ex.: CI, máquina nova)
+const SKIP_WITHOUT_OPENSCAD = findOpenSCAD() ? false : 'OpenSCAD não instalado nesta máquina';
+
+test('localiza o OpenSCAD instalado e lê a versão', { skip: SKIP_WITHOUT_OPENSCAD }, async () => {
   const found = findOpenSCAD();
   assert.ok(found && found.exe, 'OpenSCAD deve estar instalado nesta máquina para este teste');
   assert.equal(fs.statSync(found.exe).isFile(), true);
@@ -18,7 +21,7 @@ test('localiza o OpenSCAD instalado e lê a versão', async () => {
   assert.equal(findOpenSCAD('C:\\caminho\\inexistente\\openscad.exe').exe, found.exe);
 });
 
-test('compila .scad com overrides e gera STL e 3MF válidos', { timeout: 60000 }, async () => {
+test('compila .scad com overrides e gera STL e 3MF válidos', { timeout: 60000, skip: SKIP_WITHOUT_OPENSCAD }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vault3d-runner-test-'));
   try {
     const scadPath = path.join(dir, 'modelo.scad');

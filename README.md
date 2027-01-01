@@ -31,11 +31,11 @@ Mudanças em `main.js` ou `preload.js` pedem fechar e abrir o app de novo. Mudan
 
 ### Testes
 
-`npm test` roda os testes automáticos (leitor de STL, favoritos e regras de arquivos do processo principal).
+`npm test` roda os testes automáticos com o Node (leitor de STL, favoritos, regras de arquivos do processo principal, download de `.scad` e changelog). Os dois testes que compilam com o OpenSCAD são pulados automaticamente quando o programa não está instalado.
 
 ### Bibliotecas (pasta `vendor/`)
 
-Three.js, JSZip e o cliente do Supabase ficam empacotados em `vendor/`, para o app abrir sem depender de CDN e funcionar sem internet (menos o login). Para atualizar uma versão: mude a versão em `devDependencies` no `package.json`, rode `npm install` e depois `npm run vendor`.
+Three.js, JSZip, o cliente do Supabase e as fontes (`vendor/fonts/`) ficam empacotados em `vendor/`, para o app abrir sem depender de CDN e funcionar sem internet (menos o login). Para atualizar uma versão: mude a versão em `devDependencies` no `package.json`, rode `npm install` e depois `npm run vendor`.
 
 ---
 

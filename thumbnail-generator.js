@@ -9,6 +9,21 @@ import { collect3MFResourceColors, resolve3MFColor } from './threemf-resource-co
 
 /** Cor de quem não traz cor própria (STL e 3MF sem filamentos) */
 export const DEFAULT_MODEL_COLOR = 0x1fb6cc;
+
+/** Teto para o total descompactado de um pacote 3MF (evita estourar a memória com um ZIP gigante) */
+const MAX_ZIP_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024;
+
+async function loadZipWithLimit(input) {
+  const zip = await JSZip.loadAsync(input);
+  let total = 0;
+  for (const name of Object.keys(zip.files)) {
+    const entry = zip.files[name];
+    if (entry.dir) continue;
+    total += (entry._data && Number.isFinite(entry._data.uncompressedSize)) ? entry._data.uncompressedSize : 0;
+    if (total > MAX_ZIP_UNCOMPRESSED_BYTES) throw new Error('Arquivo 3MF grande demais (mais de 1 GB descompactado).');
+  }
+  return zip;
+}
 const DEFAULT_HEX = `#${DEFAULT_MODEL_COLOR.toString(16).padStart(6, '0')}`;
 
 let sharedRenderer = null;
@@ -183,7 +198,7 @@ export async function generateSVGThumbnail(arrayBuffer) {
  */
 export async function extract3MFThumbnail(arrayBuffer, fileName = '') {
   try {
-    const zip = await JSZip.loadAsync(arrayBuffer);
+    const zip = await loadZipWithLimit(arrayBuffer);
     
     // Buscar a foto oficialmente configurada como thumbnail no 3MF (via _rels/.rels ou thumbnail.png / pick.png)
     const thumbFile = await getConfigured3MFThumbnailFile(zip);
@@ -277,8 +292,20 @@ function multiply3MFMatrices(mParent, mChild) {
 function extractObjectSnippet(xmlText, objId) {
   const needle1 = `id="${objId}"`;
   const needle2 = `id='${objId}'`;
-  let idx = xmlText.indexOf(needle1);
-  if (idx === -1) idx = xmlText.indexOf(needle2);
+  // O atributo precisa começar em "id": antes dele não pode vir letra, número, "_" ou "-"
+  // (senão "objectid=5" e "pid=5" casam com o id 5)
+  const isAttributeStart = (at) => at === 0 || !/[A-Za-z0-9_-]/.test(xmlText[at - 1]);
+  const findId = (needle) => {
+    let from = 0;
+    for (;;) {
+      const at = xmlText.indexOf(needle, from);
+      if (at === -1) return -1;
+      if (isAttributeStart(at)) return at;
+      from = at + 1;
+    }
+  };
+  let idx = findId(needle1);
+  if (idx === -1) idx = findId(needle2);
   if (idx === -1) return null;
 
   const start = xmlText.lastIndexOf('<object', idx);
@@ -303,7 +330,7 @@ function extractObjectSnippet(xmlText, objId) {
  * - Quando o 3MF traz as cores dos filamentos, a geometria sai com o atributo `color` (cores originais e pintura).
  */
 export async function parse3MFGeometry(input, targetPlateId = null) {
-  const zip = (input && input.file) ? input : await JSZip.loadAsync(input);
+  const zip = (input && input.file) ? input : await loadZipWithLimit(input);
   const modelFile = zip.file('3D/3dmodel.model') || 
                     zip.file(/^3D[\\\/].*\.model$/i)[0] ||
                     zip.file(/\.model$/i)[0];
@@ -1144,7 +1171,7 @@ function escapeRegex(str) {
  * Remove imagens duplicadas byte a byte e ignora máscaras técnicas do fatiador (pick_N, plate_no_light_N).
  */
 export async function extract3MFCoverOptions(arrayBuffer, model = null) {
-  const zip = (arrayBuffer && arrayBuffer.file) ? arrayBuffer : await JSZip.loadAsync(arrayBuffer);
+  const zip = (arrayBuffer && arrayBuffer.file) ? arrayBuffer : await loadZipWithLimit(arrayBuffer);
   const options = [];
   const seenFingerprints = new Set();
   const seenPaths = new Set();

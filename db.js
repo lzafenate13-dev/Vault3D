@@ -10,6 +10,7 @@ let db = null;
 let dbPath = null;
 let saveTimer = null;
 let dirty = false;
+let corruptBackupPath = '';
 
 const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
@@ -77,11 +78,28 @@ async function initDb(userDataDir) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   if (fs.existsSync(dbPath)) {
     const buf = fs.readFileSync(dbPath);
-    db = new SQL.Database(new Uint8Array(buf));
+    try {
+      db = new SQL.Database(new Uint8Array(buf));
+      migrate(db);
+    } catch (e) {
+      // Arquivo corrompido: guarda uma cópia e começa um banco novo. Antes o app seguia
+      // funcionando sem gravar nada e sem avisar.
+      try { if (db) db.close(); } catch (_) {}
+      db = null;
+      const backupPath = dbPath.replace(/\.db$/i, '') + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-') + '.db';
+      corruptBackupPath = '';
+      try {
+        fs.renameSync(dbPath, backupPath);
+        corruptBackupPath = backupPath;
+      } catch (_) {}
+      console.warn('[db] vault3d.db estava corrompido; banco recriado. Cópia do arquivo antigo:', backupPath);
+      db = new SQL.Database();
+      migrate(db);
+    }
   } else {
     db = new SQL.Database();
+    migrate(db);
   }
-  migrate(db);
   persistNow();
   return getInfo();
 }
@@ -120,7 +138,10 @@ function getInfo() {
   const schemaVersion = verRes[0] && verRes[0].values && verRes[0].values[0] ? verRes[0].values[0][0] : null;
   const folderCount = scalar("SELECT COUNT(*) FROM folders") || 0;
   const modelCount = scalar("SELECT COUNT(*) FROM models") || 0;
-  return { ok: true, path: dbPath, schemaVersion, tables: names, folderCount, modelCount };
+  return {
+    ok: true, path: dbPath, schemaVersion, tables: names, folderCount, modelCount,
+    recovered: !!corruptBackupPath, corruptBackupPath
+  };
 }
 
 function scalar(sql, params) {

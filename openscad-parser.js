@@ -2,8 +2,8 @@
 
 /**
  * Leitura dos parâmetros do Customizer do OpenSCAD (mesma sintaxe aceita pelo
- * Parametric Model Maker do MakerWorld) e geração do arquivo de override usado
- * pelo renderizador CLI, sem passar valores pela linha de comando.
+ * Parametric Model Maker do MakerWorld) e geração dos valores de override que o
+ * renderizador CLI passa ao OpenSCAD em -D (um argumento por parâmetro).
  */
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;

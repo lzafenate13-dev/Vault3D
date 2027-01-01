@@ -61,9 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   bambuLoginVerify: (payload) => ipcRenderer.invoke('bambu-login-verify', payload),
 
   // Personalização de parâmetros .scad com OpenSCAD local
-  openscadDetect: (exePath) => ipcRenderer.invoke('openscad-detect', exePath),
-  openscadReadScad: (scadPath) => ipcRenderer.invoke('openscad-read-scad', scadPath),
-  openscadLinkLocal: (payload) => ipcRenderer.invoke('openscad-link-local', payload),
+  openscadDetect: () => ipcRenderer.invoke('openscad-detect'),
   openscadReadScad: (scadPath) => ipcRenderer.invoke('openscad-read-scad', scadPath),
   openscadDownloadScad: (payload) => ipcRenderer.invoke('openscad-download-scad', payload),
   openscadImportLocal: (payload) => ipcRenderer.invoke('openscad-import-local', payload),
@@ -119,6 +117,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('update-status', listener);
     return () => ipcRenderer.removeListener('update-status', listener);
+  },
+
+  // Banco local corrompido recriado pelo processo principal
+  onDbRecovered: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (event, info) => callback(info);
+    ipcRenderer.on('db-recovered', listener);
+    return () => ipcRenderer.removeListener('db-recovered', listener);
   },
 
   // Ouvinte de Deep Links para login automático (vault3d://)

@@ -104,15 +104,25 @@ function pickScadFromZip(zip, preferredName) {
  * do site baixa o mesmo arquivo. Devolve o texto do script, o nome do arquivo e
  * os arquivos auxiliares do ZIP (fontes/SVG/STL).
  */
-async function downloadMakerworldScad({ modelId, file, token, region }) {
+async function downloadMakerworldScad({ modelId, designId, file, token, region }) {
   if (!token) {
     const err = new Error('Baixar o arquivo .scad do MakerWorld exige o token da conta Bambu Lab. ' +
       'Entre em Configurações → Banco local (SQLite) → "Entrar com conta Bambu Lab".');
     err.auth = true;
     throw err;
   }
+  // A rota de download só aceita o id NUMÉRICO do design (ex.: 3473703 em
+  // https://makerworld.com/pt/models/3473703-...). O "modelId" alfanumérico
+  // (USd81f...) serve para o 3MF; aqui ele faz a API responder HTTP 400
+  // "strconv.ParseInt", que antes era lido como "arquivo protegido".
+  const trimmedModelId = String(modelId || '').trim();
+  const numericId = String(designId || '').trim() || (/^\d+$/.test(trimmedModelId) ? trimmedModelId : '');
+  if (!/^\d+$/.test(numericId)) {
+    throw new Error('O download do .scad exige o id numérico do design do MakerWorld ' +
+      '(o número que aparece em makerworld.com/pt/models/NNNNNN-...).');
+  }
   const headers = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json, application/octet-stream, text/plain' };
-  const endpoints = buildScadEndpoints(modelId, file, region);
+  const endpoints = buildScadEndpoints(numericId, file, region);
   const failures = [];
   let authFailures = 0;
   let otherFailures = 0;

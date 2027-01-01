@@ -32,7 +32,9 @@ function checkIfAscii(buffer) {
 
 function parseBinary(buffer) {
   const reader = new DataView(buffer);
-  const faces = reader.getUint32(80, true);
+  // O cabeçalho pode mentir (arquivo truncado ou corrompido): nunca aloca mais faces do que o arquivo tem
+  const declaredFaces = reader.getUint32(80, true);
+  const faces = Math.min(declaredFaces, Math.max(0, Math.floor((buffer.byteLength - 84) / 50)));
   const dataOffset = 84;
   const faceLength = 50;
 
@@ -73,8 +75,8 @@ function parseAscii(buffer) {
   const decoder = new TextDecoder('utf-8');
   const text = decoder.decode(buffer);
 
-  const normalRegex = /facet\s+normal\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
-  const vertexRegex = /vertex\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+  const normalRegex = /facet\s+normal\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)/gi;
+  const vertexRegex = /vertex\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+([+-]?\d*(?:\.\d+)?(?:[eE][+-]?\d+)?)/gi;
 
   const positionsList = [];
   const normalsList = [];
@@ -85,20 +87,21 @@ function parseAscii(buffer) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (line.startsWith('facet normal')) {
+    const lower = line.toLowerCase();
+    if (lower.startsWith('facet normal')) {
       const match = normalRegex.exec(line);
       normalRegex.lastIndex = 0;
       if (match) {
         curNormal = [parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3])];
       }
       curFaceVertices = [];
-    } else if (line.startsWith('vertex')) {
+    } else if (lower.startsWith('vertex')) {
       const match = vertexRegex.exec(line);
       vertexRegex.lastIndex = 0;
       if (match) {
         curFaceVertices.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
       }
-    } else if (line.startsWith('endfacet')) {
+    } else if (lower.startsWith('endfacet')) {
       if (curFaceVertices.length === 9) {
         for (let j = 0; j < 9; j++) {
           positionsList.push(curFaceVertices[j]);

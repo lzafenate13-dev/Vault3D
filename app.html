@@ -3,11 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' file:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' file: data: blob: https:; connect-src 'self' https://xkzrvbjndldsukkxvbiw.supabase.co https://www.makeronline.com; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' file:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' file: data: blob: https:; connect-src 'self' https://xkzrvbjndldsukkxvbiw.supabase.co https://www.makeronline.com; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none'">
   <title>Vault3D - Visualizador & Organizador STL, 3MF e SVG</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="filaments.css">
@@ -348,7 +346,7 @@
                 <span>Ordenar</span>
               </label>
               <div class="custom-select-box">
-                <select id="selectSortOrder" class="sort-select" title="Critério de ordenação da galeria">
+                <select id="selectSortOrder" class="sort-select" title="Critério de ordenação da Biblioteca">
                   <option value="date_desc">Mais recentes</option>
                   <option value="date_asc">Mais antigos</option>
                   <option value="name_asc">Nome (A → Z)</option>
@@ -420,7 +418,7 @@
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
               </svg>
-              <span>100% Local: a plataforma apenas lê e organiza seus arquivos, sem copiar ou fazer upload para a nuvem.</span>
+              <span>100% Local: seus arquivos nunca saem do computador. Para completar os dados de um 3MF vindo do MakerOnline, apenas o nome do arquivo é consultado no site.</span>
             </div>
             <div class="empty-actions">
               <button id="btnEmptySelectFolder" class="btn btn-primary" type="button">
@@ -433,7 +431,7 @@
           </div>
         </div>
 
-        <!-- Área de Conteúdo da Galeria -->
+        <!-- Área de Conteúdo da Biblioteca -->
         <div id="galleryContainer" style="display: none;">
           <!-- Seção Favoritos (exibida quando há itens favoritados) -->
           <section id="favoritesSection" class="gallery-section" style="display: none;">

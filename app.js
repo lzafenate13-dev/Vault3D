@@ -444,6 +444,12 @@ function setupDesktopUpdater() {
   if (btnCheck) btnCheck.addEventListener('click', runManualUpdateCheck);
   if (btnCheckSidebar) btnCheckSidebar.addEventListener('click', runManualUpdateCheck);
 
+  if (window.electronAPI.onDbRecovered) {
+    window.electronAPI.onDbRecovered((info) => {
+      const where = info && info.backupPath ? ' Uma cópia do arquivo antigo ficou em: ' + info.backupPath : '';
+      showToast('O banco local estava corrompido e foi recriado. Reconecte as pastas e reveja favoritos e links.' + where, 'warning');
+    });
+  }
   window.electronAPI.onUpdateStatus((data) => {
     if (!data || !data.status) return;
     if (data.status === 'checking') {
@@ -1359,7 +1365,7 @@ async function computeFileFingerprint(file) {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   } catch (err) {
     console.warn('Erro ao calcular fingerprint do arquivo:', file.name, err);
-    return `fallback-${file.size}-${file.name}`;
+    return null; // sem o hash o arquivo simplesmente não entra na comparação de duplicados
   }
 }
 
@@ -2761,6 +2767,15 @@ async function renameModelFile(model, newBaseName) {
 
 let editCardState = null;
 
+/** Algum diálogo de formulário aberto (edição, importação, customizador .scad, categoria, backup, logout) */
+function isBlockingDialogOpen() {
+  return ['editCardModal', 'importUrlModal', 'scadCustomizerModal', 'categoryModal', 'backupActionModal', 'logoutConfirmModal']
+    .some((id) => {
+      const modal = document.getElementById(id);
+      return !!(modal && modal.style.display !== 'none');
+    });
+}
+
 function isEditCardModalOpen() {
   const modal = document.getElementById('editCardModal');
   return !!(modal && modal.style.display !== 'none' && editCardState);
@@ -3513,7 +3528,7 @@ function setupTrashFeature() {
     }
 
     // Tecla Delete: exclui o arquivo aberto ou os selecionados
-    if (isMovePickerOpen() || isMoveConflictOpen()) return;
+    if (isMovePickerOpen() || isMoveConflictOpen() || isEditCardModalOpen() || isBlockingDialogOpen()) return;
     if (e.key !== 'Delete' || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -3761,6 +3776,7 @@ async function applyCategoryRename(folder, oldSubPath, newSubPath) {
     if (root) {
       model.fullDiskPath = joinDiskPath(root, updated);
       model.fullFolderDirectory = dirOfDiskPath(model.fullDiskPath);
+      model.file = createDesktopFileProxy(model.fullDiskPath, model.name, model.size, model.lastModified);
     }
     await renameThumbnailCacheKey(oldCacheKey, getModelCacheKey(model));
   }
@@ -4673,6 +4689,7 @@ async function startScadFromMakerWorld() {
     const res = await dbApi.openscadDownloadScad({
       url: (getImportEls().input?.value || '').trim(),
       modelId: opts.modelId,
+      designId: opts.designId,
       file: scadFiles[0],
       scadFiles
     });
@@ -4990,8 +5007,6 @@ function setupMoveFeature() {
 
   if (btnModalMove) btnModalMove.addEventListener('click', moveModalItem);
   if (btnMoveSelection) btnMoveSelection.addEventListener('click', moveSelectedModels);
-  const btnFavoriteSelection = document.getElementById('btnFavoriteSelection');
-  if (btnFavoriteSelection) btnFavoriteSelection.addEventListener('click', favoriteSelectedModels);
 
   const on = (id, fn) => {
     const el = document.getElementById(id);
@@ -7076,7 +7091,7 @@ async function openViewerModal(model) {
 
   if (state.modalMesh) {
     if (state.modalScene) state.modalScene.remove(state.modalMesh);
-    if (state.modalMesh.geometry) state.modalMesh.geometry.dispose();
+    disposeModalMesh(state.modalMesh);
     state.modalMesh = null;
   }
 
@@ -7231,6 +7246,8 @@ function initModalThree() {
   // Animação contínua
   function animate() {
     state.modalAnimId = requestAnimationFrame(animate);
+    // Com o visualizador fechado não há nada para desenhar
+    if (!viewerModal || !viewerModal.classList.contains('active')) return;
     if (state.isAutoRotating && state.modalMesh && state.currentViewerMode === '3d') {
       state.modalMesh.rotation.y += 0.005;
     }
@@ -7369,7 +7386,7 @@ async function loadModelIntoModal(model, plateId = null) {
   // Limpar malha anterior
   if (state.modalMesh) {
     state.modalScene.remove(state.modalMesh);
-    if (state.modalMesh.geometry) state.modalMesh.geometry.dispose();
+    disposeModalMesh(state.modalMesh);
     state.modalMesh = null;
   }
 
@@ -7490,6 +7507,21 @@ function resetModalCamera() {
   state.modalControls.update();
 }
 
+/** Libera a geometria, as texturas e os materiais da malha do visualizador */
+function disposeModalMesh(mesh) {
+  if (!mesh) return;
+  if (mesh.geometry) mesh.geometry.dispose();
+  const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  for (const material of materials) {
+    if (!material) continue;
+    for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+      const texture = material[slot];
+      if (texture && typeof texture.dispose === 'function') texture.dispose();
+    }
+    if (typeof material.dispose === 'function') material.dispose();
+  }
+}
+
 function closeViewerModal() {
   if (viewerModal) {
     viewerModal.classList.remove('active');
@@ -7501,7 +7533,7 @@ function closeViewerModal() {
 
   if (state.modalMesh) {
     if (state.modalScene) state.modalScene.remove(state.modalMesh);
-    if (state.modalMesh.geometry) state.modalMesh.geometry.dispose();
+    disposeModalMesh(state.modalMesh);
     state.modalMesh = null;
   }
 
@@ -7524,8 +7556,9 @@ function closeViewerModal() {
 
 // Utilitários
 function formatDurationShort(totalSeconds) {
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.round((totalSeconds % 3600) / 60);
+  const totalMinutes = Math.round(Number(totalSeconds || 0) / 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
   if (h > 0) return m > 0 ? `${h}h ${m}min` : `${h}h`;
   return `${Math.max(1, m)} min`;
 }
@@ -7545,6 +7578,21 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/** Como Promise.all(items.map(fn)), mas com no máximo "limit" tarefas ao mesmo tempo */
+async function mapLimit(items, limit, fn) {
+  const list = Array.from(items || []);
+  const results = new Array(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const index = next++;
+      results[index] = await fn(list[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, list.length)) }, worker));
+  return results;
 }
 
 /** Abre uma página fora do app só quando o endereço é http(s); devolve null caso contrário */
@@ -7829,27 +7877,25 @@ function saveTrendingToLocalCache(payload) {
 async function fetchMakerOnlineAllRangesClient() {
   try {
     const fetchPageBatch = (pageNumbers) =>
-      Promise.all(
-        pageNumbers.map((page) =>
-          fetch('https://www.makeronline.com/api/search/model', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            },
-            body: JSON.stringify({
-              page,
-              page_size: 50,
-              keyword: '',
-              category_id: 0,
-              print_type: 0,
-              order: 'submit_at_desc'
-            })
+      mapLimit(pageNumbers, 6, (page) =>
+        fetch('https://www.makeronline.com/api/search/model', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({
+            page,
+            page_size: 50,
+            keyword: '',
+            category_id: 0,
+            print_type: 0,
+            order: 'submit_at_desc'
           })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((j) => (j && j.data && Array.isArray(j.data.data) ? j.data.data : []))
-            .catch(() => [])
-        )
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j) => (j && j.data && Array.isArray(j.data.data) ? j.data.data : []))
+          .catch(() => [])
       );
 
     const wave1Pages = Array.from({ length: 35 }, (_, i) => i + 1);

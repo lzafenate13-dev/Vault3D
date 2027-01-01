@@ -69,6 +69,36 @@ function isAllowedMakerOnlineUrl(url) {
   }
 }
 
+// Verdade quando "candidate" fica dentro de "parent" (ou é o próprio caminho, com allowSame).
+// No Windows a comparação de caminhos ignora maiúsculas/minúsculas, como o sistema de arquivos.
+function isPathInside(parent, candidate, allowSame = false) {
+  if (typeof parent !== 'string' || typeof candidate !== 'string' || !parent || !candidate) return false;
+  try {
+    if (!path.isAbsolute(parent) || !path.isAbsolute(candidate)) return false;
+    const rel = path.relative(path.resolve(parent), path.resolve(candidate));
+    if (rel === '') return allowSame;
+    return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isPathInsideAny(parents, candidate, allowSame = false) {
+  return (Array.isArray(parents) ? parents : []).some(p => isPathInside(p, candidate, allowSame));
+}
+
+// Mesmo caminho (tolerante a maiúsculas no Windows e a barras diferentes)
+function isSamePath(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  try {
+    const pa = path.resolve(a);
+    const pb = path.resolve(b);
+    return process.platform === 'win32' ? pa.toLowerCase() === pb.toLowerCase() : pa === pb;
+  } catch (_) {
+    return false;
+  }
+}
+
 function isHttpUrl(url) {
   return typeof url === 'string' && /^https?:\/\//i.test(url);
 }
@@ -84,5 +114,8 @@ module.exports = {
   isValidCategoryRelativePath,
   isValidChunkRequest,
   isAllowedMakerOnlineUrl,
-  isHttpUrl
+  isHttpUrl,
+  isPathInside,
+  isPathInsideAny,
+  isSamePath
 };
