@@ -6,11 +6,27 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.7.19',
+    date: '2027-01-01',
+    title: 'Segurança, confiabilidade do banco local e leitura de arquivos',
+    items: [
+      { icon: 'shield', title: 'Operações só nas pastas conectadas', text: 'Renomear, mover, enviar à Lixeira, backup e leitura de modelos passam a exigir que o arquivo esteja em uma pasta conectada. O OpenSCAD usado pelo app é sempre o detectado ou o configurado, nunca um caminho informado pela tela.' },
+      { icon: 'shield', title: 'Login por link de acesso mais seguro', text: 'Um link de acesso aberto a partir de outro site só é aceito se pertencer ao e-mail digitado no app; tokens de outra conta são recusados.' },
+      { icon: 'settings', title: 'Banco local mais confiável', text: 'As últimas alterações são gravadas ao fechar o app. Se o arquivo do banco estiver corrompido, o app avisa, guarda uma cópia e recria o banco em vez de seguir sem salvar nada.' },
+      { icon: 'layers', title: 'Leitura de arquivos 3D mais robusta', text: 'STL truncado ou escrito em maiúsculas, objetos de 3MF referenciados por componente e pacotes grandes demais passam a ser tratados sem quebrar a miniatura ou os detalhes.' },
+      { icon: 'offline', title: 'Abre com o visual completo sem internet', text: 'As fontes do app agora vêm embutidas, sem consultar o Google ao abrir. Renomear uma categoria não invalida mais a visualização 3D, a Lixeira e o mover dos arquivos dela.' }
+    ]
+  },
+  {
     version: '1.7.18',
     date: '2027-01-01',
-    title: 'Atualização',
+    title: 'Personalização de .scad na biblioteca e correções de segurança',
     items: [
-      { icon: 'star', title: 'Atualização', text: 'Atualização para a versão 1.7.18.' }
+      { icon: 'layers', title: 'Personalizar direto no card do .scad', text: 'No card de um arquivo .scad de uma pasta conectada, o botão Personalizar abre os parâmetros e a prévia 3D no lugar de Abrir no Fatiador.' },
+      { icon: 'shield', title: 'Importar por URL funcionando', text: 'O download de .3mf e .stl do MakerWorld e do Printables volta a gravar os arquivos. O .scad de modelos do Parametric Model Maker, inclusive os marcados como protegidos, agora é baixado automaticamente com a sua conta Bambu Lab.' },
+      { icon: 'shield', title: 'Proteção contra arquivos 3MF maliciosos', text: 'Os dados lidos de um 3MF não podem mais executar comandos dentro do app, e a tela do app passou a ter uma política de conteúdo restritiva.' },
+      { icon: 'shield', title: 'Tokens de conta mais protegidos', text: 'O token da Bambu Lab não sai mais pela cópia de segurança do banco (JSON) nem chega à tela, e o link de login não é mais registrado nos logs.' },
+      { icon: 'settings', title: 'Ajustes', text: 'O botão Selecionar .scad baixado e vincular volta a funcionar, a atualização disponível só aparece para versões mais novas e o painel do site escapou as versões enviadas pelos apps.' }
     ]
   },
   {
@@ -110,7 +126,7 @@ export const CHANGELOG = [
     title: 'Banco local, importação por URL e ações em lote',
     items: [
       { icon: 'settings', title: 'Banco SQLite local', text: 'Metadados da biblioteca agora ficam em um banco SQLite local, com migração automática dos dados antigos do navegador.' },
-      { icon: 'link', title: 'Importar por URL', text: 'Novo botão para importar modelos direto de links do Printables e MakerWorld para uma pasta conectada.' },
+      { icon: 'tag', title: 'Importar por URL', text: 'Novo botão para importar modelos direto de links do Printables e MakerWorld para uma pasta conectada.' },
       { icon: 'star', title: 'Ações em lote', text: 'A seleção múltipla agora permite favoritar vários modelos de uma vez; arrastar cards para pastas ficou mais seguro.' }
     ]
   },
@@ -135,8 +151,8 @@ export const CHANGELOG = [
     date: '2026-12-22',
     title: 'Link direto do arquivo',
     items: [
-      { icon: 'link', title: 'Link no botão Editar', text: 'O modal de edição do card agora tem um campo para colar o endereço da página do modelo (3MF, STL e SVG).' },
-      { icon: 'external', title: 'Abrir direto, sem pesquisa', text: 'Com o link salvo, o botão da tela de detalhes abre a página exata em vez de pesquisar no MakerWorld.' },
+      { icon: 'tag', title: 'Link no botão Editar', text: 'O modal de edição do card agora tem um campo para colar o endereço da página do modelo (3MF, STL e SVG).' },
+      { icon: 'star', title: 'Abrir direto, sem pesquisa', text: 'Com o link salvo, o botão da tela de detalhes abre a página exata em vez de pesquisar no MakerWorld.' },
       { icon: 'star', title: 'Salvo de verdade', text: 'O link acompanha o arquivo mesmo depois de Atualizar lista, renomear ou mover de pasta, usando o mesmo padrão dos favoritos.' }
     ]
   },

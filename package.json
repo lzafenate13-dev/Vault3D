@@ -1,6 +1,6 @@
 {
   "name": "vault3d",
-  "version": "1.7.18",
+  "version": "1.7.19",
   "description": "Visualizador e Gerenciador 3D para Impressão 3D (STL e 3MF)",
   "main": "main.js",
   "scripts": {
@@ -80,6 +80,9 @@
       "!scripts/*",
       "!tests{,/**/*}",
       "!.env",
+      "!.env.local",
+      "!.env.*.local",
+      "!build/vault3d.template.db",
       "!divulgacao{,/**/*}"
     ],
     "extraResources": [
